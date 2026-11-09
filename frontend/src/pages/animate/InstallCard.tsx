@@ -5,9 +5,9 @@ import { CardHeader } from '../../components/CardHeader'
 import { Button } from '../../components/Button'
 import { Spinner } from '../../components/Spinner'
 import { useNotify } from '../../components/notifications/NotificationProvider'
-import { startFun5bInstall } from '../../api/engines'
+import { startWan2Install } from '../../api/engines'
 import { ApiError } from '../../api/client'
-import type { Fun5bInfo } from '../../types/api'
+import type { Wan2Info } from '../../types/api'
 
 /** The model download (step total-1) is nearly all of the install's time: weigh it 85%, the
  * environment steps before it 10%, the final check 5%. */
@@ -19,11 +19,11 @@ function installPercent(step: number, total: number, downloadedGb: number | null
 }
 
 /**
- * Shown instead of the form while Fun-5B is not usable on this machine. After an update the app
- * installs it by itself in the background (fun5b_setup.auto_start); this card follows that install
+ * Shown instead of the form while Wan2 is not usable on this machine. After an update the app
+ * installs it by itself in the background (wan2_setup.auto_start); this card follows that install
  * (AnimatePage polls) and offers a retry when it failed.
  */
-export function InstallCard({ info, onChanged }: { info: Fun5bInfo; onChanged: () => void }) {
+export function InstallCard({ info, onChanged }: { info: Wan2Info; onChanged: () => void }) {
   const notify = useNotify()
   const [starting, setStarting] = useState(false)
   const s = info.install
@@ -33,7 +33,7 @@ export function InstallCard({ info, onChanged }: { info: Fun5bInfo; onChanged: (
   const retry = async () => {
     setStarting(true)
     try {
-      await startFun5bInstall()
+      await startWan2Install()
       onChanged()
     } catch (err) {
       notify.error(err instanceof ApiError ? err.message : 'Không bắt đầu cài được.')
@@ -44,12 +44,12 @@ export function InstallCard({ info, onChanged }: { info: Fun5bInfo; onChanged: (
 
   return (
     <Card className="!p-0">
-      <CardHeader icon={Download} title="Cài đặt Fun-5B" />
+      <CardHeader icon={Download} title="Cài đặt Wan2" />
       <div className="space-y-4 p-5 text-sm">
         {running && (
           <>
             <p className="text-slate-600 dark:text-slate-300">
-              Máy đang tự cài Fun-5B ở chế độ nền (môi trường Python và ~{Math.round(s.models_gb)} GB model). Vẫn dùng
+              Máy đang tự cài Wan2 ở chế độ nền (môi trường Python và ~{Math.round(s.models_gb)} GB model). Vẫn dùng
               các chức năng khác bình thường; trang này tự mở form khi cài xong.
             </p>
             <div>
@@ -82,7 +82,7 @@ export function InstallCard({ info, onChanged }: { info: Fun5bInfo; onChanged: (
           <>
             <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              {s.state === 'failed' ? s.message ?? 'Cài đặt bị lỗi.' : info.reason ?? 'Chưa cài Fun-5B.'}
+              {s.state === 'failed' ? s.message ?? 'Cài đặt bị lỗi.' : info.reason ?? 'Chưa cài Wan2.'}
             </p>
             {s.state === 'failed' && (
               <p className="text-xs text-slate-500">

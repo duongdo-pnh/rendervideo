@@ -61,23 +61,27 @@ _CONFIG_COLUMNS = {
     # không thể kill trực tiếp subprocess render_job.py của worker. Đặt cờ này, worker tự
     # kiểm tra ở mỗi vòng poll (_run_render) rồi tự dừng subprocess của chính nó.
     "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
-    # 0..1 while rendering (written by fun5b_adapter; other engines leave it NULL).
+    # 0..1 while rendering (written by wan2_adapter; other engines leave it NULL).
     "progress":         "REAL",
-    # engine == 'fun5b' (character animation: ref image + driving video, no audio). See
-    # docs/FUN5B_INTEGRATION_PLAN.md. video_path is the driving video, audio_path is ''.
+    # engine == 'wan2' (character animation: ref image + driving video, no audio; FireRed + Wan-Animate-2).
+    # See docs/WAN2_INTEGRATION_PLAN.md.
+    # video_path is the driving video, audio_path is ''.
     "ref_image_path":   "TEXT",
     "background_path":  "TEXT",   # optional clean plate uploaded by the user (skips FireRed)
-    "fun5b_preset":     "TEXT",   # fast | balanced | natural | natural_light
+    "wan2_preset":     "TEXT",   # fast | balanced | natural | natural_light (= a step count; all 6 now)
     "keep_background":  "INTEGER NOT NULL DEFAULT 1",
     "auto_background":  "INTEGER NOT NULL DEFAULT 1",
     "table_line":       "REAL",   # 0..1 of the height; NULL = automatic
-    "sharp_hands":      "INTEGER NOT NULL DEFAULT 0",
+    "sharp_hands":      "INTEGER NOT NULL DEFAULT 0",  # stored as asked; no effect with Wan-Animate-2
+    "face_lock":        "INTEGER NOT NULL DEFAULT 1",  # put the reference's face identity back (wan2/faceswap.py)
 }
 
-ENGINES = ("musetalk", "latentsync", "fun5b")
-FUN5B_PRESETS = ("fast", "balanced", "natural", "natural_light")
-FUN5B_DEFAULT_PRESET = "natural"
-FUN5B_DEFAULT_SEED = 42
+ENGINES = ("musetalk", "latentsync", "wan2")
+# All four stay accepted (old jobs, akali params); the server maps each to its Wan-Animate-2 step count
+# (wan2/graph.PRESET_STEPS) and the UI lists only the validated one (backend/engines.PRESETS).
+WAN2_PRESETS = ("fast", "balanced", "natural", "natural_light")
+WAN2_DEFAULT_PRESET = "natural"
+WAN2_DEFAULT_SEED = 42
 
 
 def _ensure_app_config_table(con):
@@ -142,6 +146,8 @@ def init_db():
         )
         # Migrate render-config columns onto pre-existing tables (no-op on fresh DBs).
         existing = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}
+        _migrate_legacy_engine(con, existing)
+        existing = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}
         for col, decl in _CONFIG_COLUMNS.items():
             if col not in existing:
                 con.execute(f"ALTER TABLE jobs ADD COLUMN {col} {decl}")
@@ -151,13 +157,26 @@ def init_db():
         )
 
 
+_LEGACY_ENGINE = "fun" + "5b"  # the character-animation engine's key before it was renamed wan2
+
+
+def _migrate_legacy_engine(con, existing):
+    """The character-animation engine's old key and column (before it was renamed wan2) carried over: its jobs keep
+    their history and their preset under the new names. No-op once done."""
+    old_col = f"{_LEGACY_ENGINE}_preset"
+    if old_col in existing and "wan2_preset" not in existing:
+        con.execute(f"ALTER TABLE jobs RENAME COLUMN {old_col} TO wan2_preset")
+    if "engine" in existing:
+        con.execute("UPDATE jobs SET engine = 'wan2' WHERE engine = ?", (_LEGACY_ENGINE,))
+
+
 def add_job(name, video_path, audio_path, model_res, guidance=1.5, steps=24, seed=1247,
             enhance_mouth=1, enhance_region="mouth", out_res="720", input_type="real",
             drive_folder=None, engine="musetalk"):
     """Insert a new render job with its full render config."""
     engine = str(engine)
-    if engine == "fun5b":
-        raise ValueError("engine 'fun5b' jobs are created with add_fun5b_job()")
+    if engine == "wan2":
+        raise ValueError("engine 'wan2' jobs are created with add_wan2_job()")
     if engine not in ENGINES:
         raise ValueError(f"unknown engine {engine!r} (expected 'musetalk' or 'latentsync')")
     model_res = str(model_res)
@@ -182,16 +201,17 @@ def add_job(name, video_path, audio_path, model_res, guidance=1.5, steps=24, see
         return cur.lastrowid
 
 
-def add_fun5b_job(name, ref_image_path, video_path, preset=FUN5B_DEFAULT_PRESET, seed=FUN5B_DEFAULT_SEED,
-                  keep_background=True, auto_background=True, table_line=None, sharp_hands=False,
+def add_wan2_job(name, ref_image_path, video_path, preset=WAN2_DEFAULT_PRESET, seed=WAN2_DEFAULT_SEED,
+                  keep_background=True, auto_background=True, table_line=None, sharp_hands=True, face_lock=True,
                   background_path=None, drive_folder=None):
-    """Insert a Fun-5B character-animation job: `ref_image_path` performs the motion of `video_path`.
+    """Insert a character-animation job (engine 'wan2', Wan-Animate-2): `ref_image_path` performs the
+    motion of `video_path`.
 
     The lip-sync columns (audio_path, model_res, config/checkpoint) are NOT NULL in the original
     schema, so they get neutral values; queue_worker never reads them for this engine."""
     preset = str(preset)
-    if preset not in FUN5B_PRESETS:
-        raise ValueError(f"unknown preset {preset!r} (expected one of {list(FUN5B_PRESETS)})")
+    if preset not in WAN2_PRESETS:
+        raise ValueError(f"unknown preset {preset!r} (expected one of {list(WAN2_PRESETS)})")
     if table_line is not None:
         table_line = float(table_line)
         if not 0 < table_line < 1:
@@ -201,12 +221,14 @@ def add_fun5b_job(name, ref_image_path, video_path, preset=FUN5B_DEFAULT_PRESET,
             """
             INSERT INTO jobs (name, video_path, audio_path, model_res, config_path, checkpoint_path, engine,
                               seed, enhance_mouth, out_res, drive_folder, ref_image_path, background_path,
-                              fun5b_preset, keep_background, auto_background, table_line, sharp_hands)
-            VALUES (?, ?, '', '', '', '', 'fun5b', ?, 0, '720', ?, ?, ?, ?, ?, ?, ?, ?)
+                              wan2_preset, keep_background, auto_background, table_line, sharp_hands,
+                              face_lock)
+            VALUES (?, ?, '', '', '', '', 'wan2', ?, 0, '720', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (name, str(video_path), int(seed), str(drive_folder) if drive_folder else None,
              str(ref_image_path), str(background_path) if background_path else None, preset,
-             int(bool(keep_background)), int(bool(auto_background)), table_line, int(bool(sharp_hands))),
+             int(bool(keep_background)), int(bool(auto_background)), table_line, int(bool(sharp_hands)),
+             int(bool(face_lock))),
         )
         return cur.lastrowid
 

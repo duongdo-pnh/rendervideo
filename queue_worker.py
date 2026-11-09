@@ -71,7 +71,7 @@ RENDER_EXIT_REJECTED = 3  # render_job.EXIT_REJECTED: the job's input is bad, do
 
 
 class JobRejected(Exception):
-    """render_job.py exited RENDER_EXIT_REJECTED (Fun-5B found no person, unreadable file, ...)."""
+    """render_job.py exited RENDER_EXIT_REJECTED (the wan2 engine found no person, unreadable file, ...)."""
 
 
 class JobCancelled(Exception):
@@ -487,16 +487,19 @@ def _drive_safe_name(path):
     return f"{stem[:140]}.{suffix}" if suffix else stem[:140]
 
 
-def _fun5b_command(job, out_path):
-    """render_job.py args of a Fun-5B job. Its inputs go in as uploaded: fun5b resamples the driving
-    video to 30fps and crops it itself, and there is no audio to normalize."""
+def _wan2_command(job, out_path):
+    """render_job.py args of a wan2 (Wan-Animate-2) job. Its inputs go in as uploaded: the wan2 server
+    resamples the driving video to 30 fps and cuts the person-centric crop itself, and there is no audio
+    to normalize. The stall timeout holds through long ComfyUI segments: the adapter prints a heartbeat
+    every 30 s."""
     cmd = [
-        sys.executable, str(ROOT / "render_job.py"), "--engine", "fun5b",
+        sys.executable, str(ROOT / "render_job.py"), "--engine", "wan2",
         "--job-id", str(job["id"]), "--ref-image", job["ref_image_path"], "--video", job["video_path"],
-        "--output", str(out_path), "--preset", job.get("fun5b_preset") or db.FUN5B_DEFAULT_PRESET,
+        "--output", str(out_path), "--preset", job.get("wan2_preset") or db.WAN2_DEFAULT_PRESET,
         "--seed", str(job["seed"]), "--keep-background", str(int(job.get("keep_background", 1))),
         "--auto-background", str(int(job.get("auto_background", 1))),
         "--sharp-hands", str(int(job.get("sharp_hands", 0))),
+        "--face-lock", str(int(job.get("face_lock", 1))),
     ]
     if job.get("table_line") is not None:
         cmd += ["--table-line", str(job["table_line"])]
@@ -512,10 +515,10 @@ def process_job(job):
     work.mkdir(parents=True, exist_ok=True)
     log_path = LOGS_DIR / f"job_{job_id}.log"
 
-    if job.get("engine") == "fun5b":
+    if job.get("engine") == "wan2":
         out_path = work / "out.mp4"
-        _log(f"job #{job_id} Fun-5B rendering (stall {RENDER_IDLE_TIMEOUT//60}min) -> {log_path.name}")
-        returncode = _run_render(_fun5b_command(job, out_path), log_path, job_id=job_id)
+        _log(f"job #{job_id} wan2 (Wan-Animate-2) rendering (stall {RENDER_IDLE_TIMEOUT//60}min) -> {log_path.name}")
+        returncode = _run_render(_wan2_command(job, out_path), log_path, job_id=job_id)
         if returncode == RENDER_EXIT_REJECTED:
             raise JobRejected(_tail(log_path, 4))
         if returncode != 0 or not out_path.exists():

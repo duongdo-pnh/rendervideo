@@ -266,7 +266,7 @@ def file_id_from_link(link):
 def trash_folder_contents(folder_id, keep_file_id=None):
     """Move everything directly inside `folder_id` to the Drive trash, except `keep_file_id`.
 
-    Used by akali_bridge for a Fun-5B job's result folder, which must hold exactly the one
+    Used by akali_bridge for a Wan2 job's result folder, which must hold exactly the one
     finished video (akali charges points by the total video duration in that folder). Trash, not
     delete: a mistake stays recoverable for 30 days. Returns the trashed file names."""
     service = get_service()

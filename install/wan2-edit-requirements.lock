@@ -1,5 +1,5 @@
-# Exact package set of engines/Fun5B/.venv-edit, frozen from the working RTX 3090 install (2026-10-31).
-# Installed with --no-deps by install/setup_fun5b.sh — regenerate with: uv pip freeze --python engines/Fun5B/.venv-edit/bin/python
+# Exact package set of engines/Wan2/.venv-edit, frozen from the working RTX 3090 install (2026-10-31).
+# Installed with --no-deps by install/setup_wan2.sh — regenerate with: uv pip freeze --python engines/Wan2/.venv-edit/bin/python
 accelerate==1.15.0
 annotated-doc==0.0.5
 anyio==4.15.1

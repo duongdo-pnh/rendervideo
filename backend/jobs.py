@@ -106,8 +106,9 @@ async def submit_job(
     )
 
 
-def fun5b_job_name(image_name, video_name):
-    """Default Fun-5B job name: '<image stem>_<video stem>' (queue_worker adds _<id> on a clash)."""
+def wan2_job_name(image_name, video_name):
+    """Default character-animation (engine 'wan2') job name: '<image stem>_<video stem>'
+    (queue_worker adds _<id> on a clash)."""
     return f"{Path(image_name or 'anh').stem}_{Path(video_name or 'video').stem}"[:120]
 
 
@@ -124,14 +125,17 @@ async def submit_animate_job(
     kind: Optional[str] = Form(None),  # naming fields are optional: without them the name is <image>_<video>
     intent: Optional[str] = Form(None),
     other_key: Optional[str] = Form(None),
-    preset: str = Form(db.FUN5B_DEFAULT_PRESET),
-    seed: int = Form(db.FUN5B_DEFAULT_SEED),
+    preset: str = Form(db.WAN2_DEFAULT_PRESET),
+    seed: int = Form(db.WAN2_DEFAULT_SEED),
     keep_background: bool = Form(True),
     auto_background: bool = Form(True),
     table_line: Optional[float] = Form(None),  # % of the height, 0/empty = automatic
-    sharp_hands: bool = Form(False),
+    sharp_hands: bool = Form(True),
+    face_lock: bool = Form(True),
 ):
-    """Fun-5B job (character image performs the driving video's motion; silent 720×1280 output)."""
+    """Character-animation job, engine 'wan2' (FireRed + Wan-Animate-2): the character image performs
+    the driving video's motion; silent 720×1280 30 fps output. Every db.WAN2_PRESETS key is accepted
+    (they run the same steps now) and sharp_hands is stored but has no effect."""
     reason, _ = unavailable_reason()
     if reason:
         raise HTTPException(422, reason)
@@ -143,40 +147,40 @@ async def submit_animate_job(
     if background is not None and background.filename and \
             Path(background.filename).suffix.lower() not in _IMAGE_EXTS:
         raise HTTPException(422, "Ảnh nền sạch: định dạng không hỗ trợ.")
-    if preset not in db.FUN5B_PRESETS:
-        raise HTTPException(422, f"preset không hợp lệ (expected one of {list(db.FUN5B_PRESETS)})")
+    if preset not in db.WAN2_PRESETS:
+        raise HTTPException(422, f"preset không hợp lệ (expected one of {list(db.WAN2_PRESETS)})")
     if table_line is not None and not 0 <= table_line < 100:
         raise HTTPException(422, "Mép bàn phải trong khoảng 0–99 (% chiều cao).")
 
     name = (build_name(product, kind, intent, other_key) if kind
-            else fun5b_job_name(image.filename, video.filename))
+            else wan2_job_name(image.filename, video.filename))
     bg_bytes = await background.read() if background is not None and background.filename else None
-    img_dst, vid_dst, bg_dst = job_files.write_fun5b_upload(
+    img_dst, vid_dst, bg_dst = job_files.write_wan2_upload(
         image.filename, await image.read(), video.filename, await video.read(),
         background.filename if bg_bytes else None, bg_bytes,
     )
     try:
-        job_id = db.add_fun5b_job(
+        job_id = db.add_wan2_job(
             name, img_dst, vid_dst, preset=preset, seed=seed, keep_background=keep_background,
             auto_background=auto_background, table_line=(table_line / 100) if table_line else None,
-            sharp_hands=sharp_hands, background_path=bg_dst,
+            sharp_hands=sharp_hands, face_lock=face_lock, background_path=bg_dst,
         )
     except ValueError as e:
         job_files.cleanup_job_files({"video_path": str(vid_dst)})
         raise HTTPException(422, str(e)) from None
 
     return JobSubmitResponse(
-        job_id=job_id, name=name, engine="fun5b",
-        message=f"Đã thêm job Fun-5B #{job_id} ('{name}') vào hàng đợi.",
+        job_id=job_id, name=name, engine="wan2",
+        message=f"Đã thêm job Wan2 #{job_id} ('{name}') vào hàng đợi.",
     )
 
 
 @router.get("/{job_id}/ref-image")
 def job_ref_image(job_id: int):
-    """The character image of a Fun-5B job (queue thumbnail)."""
+    """The character image of a Wan2 job (queue thumbnail)."""
     row = db.get_job(job_id)
     path = Path((row or {}).get("ref_image_path") or "")
-    if not row or row.get("engine") != "fun5b" or not path.is_file():
+    if not row or row.get("engine") != "wan2" or not path.is_file():
         raise HTTPException(404, "Không có ảnh nhân vật cho job này.")
     return FileResponse(path)
 

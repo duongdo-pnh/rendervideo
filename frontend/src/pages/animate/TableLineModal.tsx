@@ -5,9 +5,9 @@ import { SliderField } from '../../components/form/SliderField'
 
 /**
  * Required step after choosing a character image: set where the table edge is. The frame is the
- * image as the model sees it (center-cropped to 640×1152, like fun5b's ImageOps.fit); everything
+ * image as the model sees it (center-cropped to 640×1152, like wan2's ImageOps.fit); everything
  * below the red line is kept exactly as in the image. Click or drag on the picture to move it.
- * 0 = automatic (fun5b.matting finds the table itself).
+ * 0 = automatic (wan2.matting finds the table itself).
  */
 export function TableLineModal({
   image,

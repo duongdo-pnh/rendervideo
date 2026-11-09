@@ -1,4 +1,9 @@
-# Phản hồi của akali cho bản nháp "Giao job Chuyển động nhân vật (Fun-5B)"
+# Phản hồi của akali cho bản nháp "Giao job Chuyển động nhân vật"
+
+> **Ghi chú 09/11/2026:** lúc trao đổi, engine này có khoá `fun5b` (mô hình Fun-5B). Nay máy render chạy FireRed +
+> Wan-Animate-2 và khoá đổi thành **`wan2`**; máy render không còn nhận `fun5b`. Trong tài liệu này khoá đã được viết
+> lại thành `wan2` (folder kết quả `wan2__job<id>`); mọi thoả thuận khác giữ nguyên. Hợp đồng hiện hành:
+> [AKALI_WAN2.md](AKALI_WAN2.md).
 
 > Trả lời tài liệu `akali-api-mk.md` (bản nháp từ phía máy render). Đã đối chiếu với code akali
 > đang chạy ngày 31/10/2026.
@@ -10,7 +15,7 @@
 
 ## 0. Tóm tắt
 
-akali **đồng ý hướng chung**: `params.engine = "fun5b"`, mỗi job là một folder Drive gồm ảnh và video
+akali **đồng ý hướng chung**: `params.engine = "wan2"`, mỗi job là một folder Drive gồm ảnh và video
 mẫu, `output_url` là link folder, và giữ nguyên các luồng heartbeat, huỷ, đối soát hiện có.
 
 Trước khi code, cần sửa năm điểm trong bản nháp:
@@ -22,7 +27,7 @@ Trước khi code, cần sửa năm điểm trong bản nháp:
 3. **Folder kết quả chỉ được chứa video thành phẩm**, vì akali trừ point theo tổng độ dài video
    trong folder đó (§3.1).
 4. **Nhóm máy:** job chỉ về máy cùng nhóm với người tạo, nên nhóm đó phải có ít nhất một máy chạy được
-   fun5b (§3.3).
+   wan2 (§3.3).
 5. Tên tài liệu tham chiếu: hợp đồng API của akali là `RENDER_SERVER_INTEGRATION.md`, không phải
    `APi_RENDER_QUEUE.md` hay `doc-api-md`.
 
@@ -37,7 +42,7 @@ Trước khi code, cần sửa năm điểm trong bản nháp:
 | §4 | Job fail quay về hàng chờ "có thể rơi vào đúng máy đó lần nữa" | Sau `/fail`, máy **khác** đang rảnh nhận ngay. Máy vừa làm hỏng thì phải đợi hết backoff. Dù vậy, nếu trong nhóm chỉ có máy đó thì nó vẫn nhận lại sau backoff. | Vẫn cần lọc engine, nhưng lý do là trường hợp nhóm chỉ có máy yếu |
 | §5.3 | Lease 600s | Production đang chạy `LEASE_SECONDS=1800` | Sửa số. Heartbeat 60s/lần vẫn giữ nguyên |
 | §5 bước 6 | "output_url sớm: không cần" | Đúng. `output_url` trong heartbeat là **tuỳ chọn** (xem `doc/early-output-url.md`) | Giữ nguyên |
-| §6 | Ước tính thời gian lúc tạo job | akali chưa có bảng thời gian theo engine cho fun5b | Bên akali tự làm, máy render không cần sửa gì |
+| §6 | Ước tính thời gian lúc tạo job | akali chưa có bảng thời gian theo engine cho wan2 | Bên akali tự làm, máy render không cần sửa gì |
 
 ---
 
@@ -47,7 +52,7 @@ Máy render gửi danh sách engine **nó thực sự chạy được ngay lúc 
 
 ```
 POST /api/worker/claim
-{"worker_id": "render-01", "engines": ["musetalk", "latentsync", "fun5b"]}
+{"worker_id": "render-01", "engines": ["musetalk", "latentsync", "wan2"]}
 ```
 
 akali chỉ giao một job khi thoả **tất cả** điều kiện sau:
@@ -66,12 +71,12 @@ Quy ước tương thích:
 
 | Trường hợp | akali xử lý |
 |---|---|
-| Không gửi `engines` (bridge bản cũ) | Coi như `["musetalk", "latentsync"]`, **không bao giờ** giao fun5b |
+| Không gửi `engines` (bridge bản cũ) | Coi như `["musetalk", "latentsync"]`, **không bao giờ** giao wan2 |
 | Gửi `engines: []` | Không giao job nào (trả `204`) |
 | Job không có `params.engine` | Coi là `musetalk` |
 | Engine lạ trong `engines` | Bỏ qua, không lỗi |
 
-Tên engine phải khớp đúng chữ thường: `musetalk`, `latentsync`, `fun5b`. Trên dashboard, akali hiển thị
+Tên engine phải khớp đúng chữ thường: `musetalk`, `latentsync`, `wan2`. Trên dashboard, akali hiển thị
 `musetalk` là "MT-Fast" và `latentsync` là "LS-Pro", nhưng giá trị ghi trong `params.engine` vẫn là tên gốc.
 
 akali sẽ lưu danh sách `engines` của lần claim gần nhất để hiện cột "Engine" của từng máy trên dashboard,
@@ -101,7 +106,7 @@ Drive thì phải gọi `/fail`, không gọi `/complete` (khớp với dòng "u
 ### 3.3 Nhóm máy
 
 Job của người dùng thuộc nhóm G chỉ được giao cho máy thuộc nhóm G. Nếu nhóm G không có máy nào khai báo
-`fun5b` thì job fun5b của nhóm đó sẽ **chờ mãi**. Phía akali sẽ chặn hoặc cảnh báo ngay lúc tạo job.
+`wan2` thì job wan2 của nhóm đó sẽ **chờ mãi**. Phía akali sẽ chặn hoặc cảnh báo ngay lúc tạo job.
 Máy render không cần làm gì, nhưng khi kiểm tra trên dashboard thì đừng nhầm đây là lỗi bridge.
 
 ### 3.4 Heartbeat và `progress`
@@ -129,15 +134,15 @@ con số này tăng đều hay nhảy bậc.
 Để bên máy render biết những phần phụ thuộc vào akali:
 
 1. `/claim` nhận `engines` và lọc theo §2. Lưu `engines` lần gần nhất để hiện trên dashboard.
-2. Thêm `fun5b` vào danh sách engine của dashboard (form nạp job, tab Phân nhóm, trang công suất).
-3. Form nạp job fun5b: upload ảnh nhân vật, chọn hoặc upload video mẫu, ảnh nền tuỳ chọn, chọn preset,
+2. Thêm `wan2` vào danh sách engine của dashboard (form nạp job, tab Phân nhóm, trang công suất).
+3. Form nạp job wan2: upload ảnh nhân vật, chọn hoặc upload video mẫu, ảnh nền tuỳ chọn, chọn preset,
    đặt mép bàn. akali tạo folder đầu vào trên Drive theo §2 bản nháp và tên file ở §4 câu 3.
-4. Đơn giá point cho fun5b (hiện MT-Fast 1 point/phút, LS-Pro 2 point/phút). akali sẽ chốt nội bộ, không
+4. Đơn giá point cho wan2 (hiện MT-Fast 1 point/phút, LS-Pro 2 point/phút). akali sẽ chốt nội bộ, không
    ảnh hưởng tới bridge.
-5. Cảnh báo khi nhóm của người dùng không có máy nào chạy được fun5b (§3.3).
+5. Cảnh báo khi nhóm của người dùng không có máy nào chạy được wan2 (§3.3).
 
 Thứ tự triển khai đề xuất: akali làm bước 1 trước, bridge gửi `engines` (bản bridge cũ vẫn chạy bình
-thường nhờ quy ước mặc định). Sau đó mới mở form nạp job fun5b, để không có job fun5b nào nằm chờ trong
+thường nhờ quy ước mặc định). Sau đó mới mở form nạp job wan2, để không có job wan2 nào nằm chờ trong
 lúc chưa có máy nhận.
 
 ---
@@ -152,7 +157,7 @@ Bản v2 đã nhận đủ các điểm ở §0–§5. Phần này trả lời m
 |---|---|---|
 | 1 | akali bản cũ có bỏ qua trường `engines` trong `/claim` không? | **Có.** `/claim` hiện chỉ đọc `worker_id`; mọi trường khác bị bỏ qua, không trả 400/422. **Bridge phát hành trước akali được.** Xem lưu ý ở §6.2 |
 | 2 | Drive hết dung lượng: `retryable` `true` hay `false`? | **Đồng ý `retryable: false`**, `error` ghi rõ "Drive máy render hết dung lượng". Trên akali, job chuyển sang "Lỗi" và hiện nội dung `error`. Dọn Drive xong, người dùng bấm "Chạy lại". Nếu dùng `true` thì job sẽ đi qua lần lượt từng máy, mỗi máy render ~30 phút rồi hỏng y hệt |
-| 3 | Các máy có dùng chung một tài khoản Drive không? | Đây là cấu hình của máy render, akali không trả lời thay được. Dù câu trả lời là gì, **vẫn giữ bước F3**: bấm "Chạy lại" trên akali giữ nguyên `akali_job_id`, nên cùng một máy cũng có thể ghi lại vào folder `fun5b__job<id>` đã có file của lần trước |
+| 3 | Các máy có dùng chung một tài khoản Drive không? | Đây là cấu hình của máy render, akali không trả lời thay được. Dù câu trả lời là gì, **vẫn giữ bước F3**: bấm "Chạy lại" trên akali giữ nguyên `akali_job_id`, nên cùng một máy cũng có thể ghi lại vào folder `wan2__job<id>` đã có file của lần trước |
 
 ### 6.2 Lưu ý cho giai đoạn chuyển tiếp
 
@@ -162,7 +167,7 @@ Phân nhóm. Vì vậy:
 
 - **Không gỡ** `blocked_engines` của các máy yếu (ví dụ chặn `latentsync` trên 3080 Ti) với suy nghĩ "máy đã tự
   khai báo `engines` rồi". Gỡ ra thì máy đó vẫn nhận job LS-Pro.
-- Với fun5b thì khoảng này không có rủi ro, vì akali chưa mở form nạp job fun5b nên chưa có job fun5b nào để
+- Với wan2 thì khoảng này không có rủi ro, vì akali chưa mở form nạp job wan2 nên chưa có job wan2 nào để
   giao nhầm.
 
 Sau khi akali đọc `engines`, hai cơ chế chạy song song như ở §2: `engines` nói máy **chạy được** gì,
@@ -170,7 +175,7 @@ Sau khi akali đọc `engines`, hai cơ chế chạy song song như ở §2: `en
 
 ### 6.3 Góp ý: dọn folder kết quả lần nữa ngay trước `/complete`
 
-F3 chỉ dọn folder `fun5b__job<id>` lúc **bắt đầu** job. Trường hợp sau vẫn để lại 2 video:
+F3 chỉ dọn folder `wan2__job<id>` lúc **bắt đầu** job. Trường hợp sau vẫn để lại 2 video:
 
 1. Máy A đang upload video thì mất lease. akali giao job cho máy B.
 2. Máy B chạy F3, folder đã sạch.
@@ -184,7 +189,7 @@ cần thêm tham số giữ lại một file id.
 ### 6.4 Góp ý: akali phải đọc được folder kết quả
 
 akali tính point bằng **service account của akali**, đọc folder `output_url` trên Drive của máy render
-(§3.1). Folder `fun5b__job<id>` nằm dưới `GOOGLE_DRIVE_FOLDER_ID` của máy render nên thừa hưởng quyền chia sẻ
+(§3.1). Folder `wan2__job<id>` nằm dưới `GOOGLE_DRIVE_FOLDER_ID` của máy render nên thừa hưởng quyền chia sẻ
 của folder gốc. Cần giữ điều kiện như job Excel hiện nay: **folder gốc đó được chia sẻ cho service account
 akali** (ít nhất quyền xem). Nếu không, akali tính ra 0 giây và không trừ point; job vẫn "Xong" nên rất khó
 phát hiện.
@@ -192,4 +197,4 @@ phát hiện.
 ### 6.5 Drive máy render hết dung lượng
 
 Đã ghi nhận cảnh báo ở §5.4 bản v2. Bên akali sẽ kiểm tra lại các job lip-sync từ 22/10 tới nay, vì nếu Drive
-hết dung lượng thì các job đó cũng bị ảnh hưởng. Đồng ý phải xử lý xong trước khi mở fun5b.
+hết dung lượng thì các job đó cũng bị ảnh hưởng. Đồng ý phải xử lý xong trước khi mở wan2.

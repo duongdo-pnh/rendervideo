@@ -220,9 +220,9 @@ def render(video_path, audio_path, output_path, config_path, checkpoint,
         final_short, target_short = target_short, LATENTSYNC_WORK_SHORT
     video_path = _maybe_downscale(video_path, target_short, str(work_dir))
 
-    # The resident Fun-5B server (~12GB VRAM, ~14GB RAM) and this engine do not fit together.
-    import fun5b_adapter
-    fun5b_adapter.ensure_stopped()
+    # The resident Wan-Animate-2 server (ComfyUI ~16GB VRAM) and this engine do not fit together.
+    import wan2_adapter
+    wan2_adapter.ensure_stopped()
 
     if engine == "musetalk":
         from musetalk_adapter import render as musetalk_render
@@ -319,19 +319,22 @@ def render(video_path, audio_path, output_path, config_path, checkpoint,
 EXIT_REJECTED = 3  # the job's input is bad (no person found, ...): queue_worker fails it without retrying
 
 
-# One progress scale for a whole Fun-5B job (jobs.progress, 0..1), so the queue UI and akali's
-# heartbeat move during the minutes of model load / FireRed before the first denoising step too.
+# One progress scale for a whole wan2 (Wan-Animate-2) job (jobs.progress, 0..1), so the queue UI and
+# akali's heartbeat move during the minutes of ComfyUI start / FireRed (~8.5 min) / person framing
+# before the first sampling step too. "render" covers the Wan-Animate-2 segments and the composite.
 # 0.97 = rendered, uploading to Drive (akali_bridge); 1 = done.
-FUN5B_STAGE_PROGRESS = {"load": 0.01, "plate": 0.03, "pose": 0.05}
-FUN5B_RENDER_START, FUN5B_RENDER_SPAN = 0.05, 0.90
+WAN2_STAGE_PROGRESS = {"load": 0.01, "plate": 0.03, "pose": 0.05}
+WAN2_RENDER_START, WAN2_RENDER_SPAN = 0.05, 0.85
+WAN2_FACE_START, WAN2_FACE_SPAN = 0.90, 0.06  # wan2/faceswap.py after the render
 
 
-def render_fun5b(job_id, image, video, output_path, preset, seed, keep_background, auto_background,
-                 table_line, sharp_hands, background):
-    """Fun-5B character animation (ref image + driving video, no audio) via fun5b_adapter's
-    persistent server, with the MuseTalk server stopped for the duration and the GPU lock held."""
+def render_wan2(job_id, image, video, output_path, preset, seed, keep_background, auto_background,
+                 table_line, sharp_hands, background, face_lock=True):
+    """Character animation, engine wan2 = FireRed + Wan-Animate-2 (ref image + driving video, no audio),
+    via wan2_adapter's persistent server (it owns ComfyUI), with the MuseTalk server stopped for the
+    duration and the GPU lock held. Every preset runs the same steps; sharp_hands is passed on but ignored."""
     import database as db
-    import fun5b_adapter
+    import wan2_adapter
     from musetalk_adapter import paused as pause_musetalk_server
 
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -340,12 +343,12 @@ def render_fun5b(job_id, image, video, output_path, preset, seed, keep_backgroun
     def on_progress(event):
         stage = event.get("stage")
         if stage == "render":
-            value = FUN5B_RENDER_START + FUN5B_RENDER_SPAN * float(event.get("progress", 0))
-        elif stage in FUN5B_STAGE_PROGRESS:
-            value = FUN5B_STAGE_PROGRESS[stage]
+            value = WAN2_RENDER_START + WAN2_RENDER_SPAN * float(event.get("progress", 0))
+        elif stage in WAN2_STAGE_PROGRESS:
+            value = WAN2_STAGE_PROGRESS[stage]
         else:
             return
-        if value <= best[0]:  # never backwards (the model reloads after FireRed: "load" again)
+        if value <= best[0]:  # never backwards (ComfyUI restarts after FireRed: "load" again)
             return
         best[0] = value
         now = time.monotonic()
@@ -356,23 +359,69 @@ def render_fun5b(job_id, image, video, output_path, preset, seed, keep_backgroun
             except Exception as e:  # a locked/missing DB must never fail a 30-minute render
                 print(f"[render_job] progress not saved: {e}", flush=True)
 
-    print(f"[render_job] engine=Fun-5B preset={preset} seed={seed} keep_background={keep_background} "
-          f"auto_background={auto_background} table_line={table_line} sharp_hands={sharp_hands}", flush=True)
+    print(f"[render_job] engine=wan2 (Wan-Animate-2) preset={preset} seed={seed} keep_background={keep_background} "
+          f"auto_background={auto_background} table_line={table_line} sharp_hands={sharp_hands} "
+          f"face_lock={face_lock} (steps from preset, sharp_hands ignored)", flush=True)
     with gpu_lock(), pause_musetalk_server():
-        fun5b_adapter.render(job_id, image, video, output_path, preset=preset, seed=seed,
+        wan2_adapter.render(job_id, image, video, output_path, preset=preset, seed=seed,
                              keep_background=keep_background, auto_background=auto_background,
                              table_line=table_line, sharp_hands=sharp_hands, background_path=background,
                              on_progress=on_progress)
-    if not os.path.exists(output_path):
-        raise RuntimeError(f"render finished but output missing: {output_path}")
+        if not os.path.exists(output_path):
+            raise RuntimeError(f"render finished but output missing: {output_path}")
+        if face_lock:
+            _wan2_face_lock(job_id, image, output_path, db)
     print(f"[render_job] OK -> {output_path}", flush=True)
 
 
-def main_fun5b(argv):
-    import fun5b_adapter
+def _wan2_face_lock(job_id, image, output_path, db):
+    """Put the reference's face identity back on the finished video (wan2/faceswap.py), in place.
+    Best effort: a missing model or a reference without a detectable face keeps Wan-Animate-2's own video —
+    a 30-minute render is never failed for this step."""
+    from wan2 import faceswap
 
-    ap = argparse.ArgumentParser(description="Single-job Fun-5B render runner")
-    ap.add_argument("--engine", choices=["fun5b"], required=True)
+    if not faceswap.available():
+        print("[render_job] face lock skipped: inswapper/GFPGAN/buffalo_l models missing", flush=True)
+        return
+    def log(message):
+        print(f"[render_job] {message}", flush=True)
+        if message.startswith("faceswap: ") and "/" in message:
+            done, _, n = message.split()[1].partition("/")
+            if done.isdigit() and n.isdigit():
+                try:
+                    db.set_progress(job_id, WAN2_FACE_START + WAN2_FACE_SPAN * int(done) / max(int(n), 1))
+                except Exception:
+                    pass
+
+    swapped = output_path + ".face.mp4"
+    try:
+        db.set_progress(job_id, WAN2_FACE_START)
+    except Exception:
+        pass
+    try:
+        faceswap.swap_video(image, output_path, swapped, log=log)
+    except ValueError as e:  # no face in the reference image: nothing to lock to
+        print(f"[render_job] face lock skipped: {e}", flush=True)
+        return
+    except Exception as e:
+        print(f"[render_job] face lock failed, keeping the Wan-Animate-2 video: {e}", flush=True)
+        if os.path.exists(swapped):
+            os.remove(swapped)
+        return
+    finally:
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+    os.replace(swapped, output_path)
+
+
+def main_wan2(argv):
+    import wan2_adapter
+
+    ap = argparse.ArgumentParser(description="Single-job wan2 (Wan-Animate-2) render runner")
+    ap.add_argument("--engine", choices=["wan2"], required=True)
     ap.add_argument("--job-id", type=int, required=True)
     ap.add_argument("--ref-image", required=True)
     ap.add_argument("--video", required=True)
@@ -383,12 +432,14 @@ def main_fun5b(argv):
     ap.add_argument("--auto-background", type=int, default=1)
     ap.add_argument("--table-line", type=float, default=None)
     ap.add_argument("--sharp-hands", type=int, default=0)
+    ap.add_argument("--face-lock", type=int, default=1)
     ap.add_argument("--background", default=None)
     a = ap.parse_args(argv)
     try:
-        render_fun5b(a.job_id, a.ref_image, a.video, a.output, a.preset, a.seed, bool(a.keep_background),
-                     bool(a.auto_background), a.table_line, bool(a.sharp_hands), a.background)
-    except fun5b_adapter.RenderRejected as e:
+        render_wan2(a.job_id, a.ref_image, a.video, a.output, a.preset, a.seed, bool(a.keep_background),
+                     bool(a.auto_background), a.table_line, bool(a.sharp_hands), a.background,
+                     face_lock=bool(a.face_lock))
+    except wan2_adapter.RenderRejected as e:
         print(f"[render_job] REJECTED: {e}", file=sys.stderr, flush=True)
         sys.exit(EXIT_REJECTED)
     except Exception as e:
@@ -399,8 +450,8 @@ def main_fun5b(argv):
 def main():
     pre = argparse.ArgumentParser(add_help=False)
     pre.add_argument("--engine")
-    if pre.parse_known_args()[0].engine == "fun5b":  # different inputs (image, no audio): own CLI
-        return main_fun5b(sys.argv[1:])
+    if pre.parse_known_args()[0].engine == "wan2":  # different inputs (image, no audio): own CLI
+        return main_wan2(sys.argv[1:])
     ap = argparse.ArgumentParser(description="Single-job lip-sync render runner")
     ap.add_argument("--video", required=True)
     ap.add_argument("--audio", required=True)

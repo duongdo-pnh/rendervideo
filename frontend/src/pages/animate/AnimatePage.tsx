@@ -3,10 +3,10 @@ import { useSearchParams } from 'react-router-dom'
 import { Images, Wand2 } from 'lucide-react'
 import { Card } from '../../components/Card'
 import { Spinner } from '../../components/Spinner'
-import { getFun5bInfo } from '../../api/engines'
+import { getWan2Info } from '../../api/engines'
 import { ApiError } from '../../api/client'
 import { usePolling } from '../../hooks/usePolling'
-import type { Fun5bInfo } from '../../types/api'
+import type { Wan2Info } from '../../types/api'
 import { CreateAnimateTab } from './CreateAnimateTab'
 import { InstallCard } from './InstallCard'
 import { PlatesTab } from './PlatesTab'
@@ -16,20 +16,20 @@ const TABS = [
   { key: 'plates', label: 'Nền đã lưu', icon: Images },
 ] as const
 
-/** Fun-5B character animation: its own page next to the lip-sync jobs; jobs share the same queue. */
+/** Wan2 character animation: its own page next to the lip-sync jobs; jobs share the same queue. */
 export default function AnimatePage() {
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') === 'plates' ? 'plates' : 'create'
-  const [info, setInfo] = useState<Fun5bInfo | null>(null)
+  const [info, setInfo] = useState<Wan2Info | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = () =>
-    getFun5bInfo()
+    getWan2Info()
       .then((i) => {
         setInfo(i)
         setError(null)
       })
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Không tải được thông tin Fun-5B.'))
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Không tải được thông tin Wan2.'))
   // Once usable the form takes over; until then follow the background install every 5s.
   usePolling(load, 5_000, !info?.available)
 

@@ -12,7 +12,7 @@ import { useNotify } from '../../components/notifications/NotificationProvider'
 import { createAnimateJob } from '../../api/jobs'
 import { lookupPlate } from '../../api/engines'
 import { ApiError } from '../../api/client'
-import type { Fun5bInfo, Fun5bPresetKey } from '../../types/api'
+import type { Wan2Info, Wan2PresetKey } from '../../types/api'
 import { TableLineModal } from './TableLineModal'
 
 /** The driving video's duration, read from the browser's own decoder. */
@@ -31,11 +31,11 @@ function useVideoDuration(file: File | null): number | null {
   return read && read.file === file ? read.duration : null
 }
 
-export function CreateAnimateTab({ info }: { info: Fun5bInfo }) {
+export function CreateAnimateTab({ info }: { info: Wan2Info }) {
   const notify = useNotify()
   const [image, setImage] = useState<File | null>(null)
   const [video, setVideo] = useState<File | null>(null)
-  const [preset, setPreset] = useState<Fun5bPresetKey>(info.defaults.preset)
+  const [preset, setPreset] = useState<Wan2PresetKey>(info.defaults.preset)
   const [seed, setSeed] = useState(info.defaults.seed)
   const [keepBackground, setKeepBackground] = useState(info.defaults.keep_background)
   const [autoBackground, setAutoBackground] = useState(info.defaults.auto_background && info.plate_available)
@@ -44,7 +44,7 @@ export function CreateAnimateTab({ info }: { info: Fun5bInfo }) {
   // only be queued once it was confirmed for that exact file.
   const [tableConfirmedFor, setTableConfirmedFor] = useState<File | null>(null)
   const [tableModalOpen, setTableModalOpen] = useState(false)
-  const [sharpHands, setSharpHands] = useState(info.defaults.sharp_hands)
+  const [faceLock, setFaceLock] = useState(info.defaults.face_lock)
   const [plateLookup, setPlateLookup] = useState<{ image: File; cached: boolean } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const duration = useVideoDuration(video)
@@ -62,8 +62,10 @@ export function CreateAnimateTab({ info }: { info: Fun5bInfo }) {
   const plateCached = plateLookup && plateLookup.image === image ? plateLookup.cached : null
 
   const stem = (f: File) => f.name.replace(/\.[^.]+$/, '')
-  const namePreview = image && video ? `${stem(image)}_${stem(video)}` : null // backend fun5b_job_name
+  const namePreview = image && video ? `${stem(image)}_${stem(video)}` : null // backend wan2_job_name
   const presetInfo = info.presets.find((p) => p.key === preset)
+  // Only one preset is validated for Wan-Animate-2: no choice to show, its key is still sent.
+  const showPresets = info.presets.length > 1
   const tableConfirmed = !!image && tableConfirmedFor === image
 
   const chooseImage = (file: File | null) => {
@@ -100,7 +102,9 @@ export function CreateAnimateTab({ info }: { info: Fun5bInfo }) {
       form.append('keep_background', String(keepBackground))
       form.append('auto_background', String(autoBackground))
       if (tablePercent > 0) form.append('table_line', String(tablePercent))
-      form.append('sharp_hands', String(sharpHands))
+      // No effect with Wan-Animate-2; still sent so the job row keeps the same columns.
+      form.append('sharp_hands', String(info.defaults.sharp_hands))
+      form.append('face_lock', String(faceLock))
       const res = await createAnimateJob(form)
       notify.success(`Đã thêm vào hàng đợi: ${res.name}`)
       chooseImage(null)
@@ -137,7 +141,7 @@ export function CreateAnimateTab({ info }: { info: Fun5bInfo }) {
               <p className="mt-1.5"><Badge tone="success" icon={CheckCircle2}>Đã có nền sạch đã lưu — không phải vẽ lại</Badge></p>
             )}
             {image && plateCached === false && keepBackground && autoBackground && (
-              <p className="mt-1.5"><Badge tone="warning" icon={Clock}>Ảnh mới: vẽ nền sạch lần đầu ~7 phút (sau đó dùng lại)</Badge></p>
+              <p className="mt-1.5"><Badge tone="warning" icon={Clock}>Ảnh mới: vẽ nền sạch lần đầu ~8–9 phút (sau đó dùng lại)</Badge></p>
             )}
           </div>
           <FileDropzone label="2. Video chuyển động (mẫu)" accept="video/*" kind="video" file={video} onChange={setVideo} preview={false} />
@@ -150,16 +154,21 @@ export function CreateAnimateTab({ info }: { info: Fun5bInfo }) {
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <SelectField
-              label="Chế độ"
-              value={preset}
-              onChange={(v) => setPreset(v as Fun5bPresetKey)}
-              options={info.presets.map((p) => ({ label: `${p.label} (${p.steps} bước)`, value: p.key }))}
-            />
-            {presetInfo && <p className="mt-1 text-xs text-slate-400">{presetInfo.note}</p>}
+          {showPresets && (
+            <div>
+              <SelectField
+                label="Chế độ"
+                value={preset}
+                onChange={(v) => setPreset(v as Wan2PresetKey)}
+                options={info.presets.map((p) => ({ label: `${p.label} (${p.steps} bước)`, value: p.key }))}
+              />
+              {presetInfo && <p className="mt-1 text-xs text-slate-400">{presetInfo.note}</p>}
+            </div>
+          )}
+          <div className={showPresets ? undefined : 'sm:col-span-2'}>
+            <TextField label="Seed" type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value))} />
+            {!showPresets && presetInfo && <p className="mt-1 text-xs text-slate-400">{presetInfo.note}</p>}
           </div>
-          <TextField label="Seed" type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value))} />
         </div>
 
         <div className="space-y-2.5 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
@@ -177,12 +186,16 @@ export function CreateAnimateTab({ info }: { info: Fun5bInfo }) {
               />
             </div>
           )}
-          <Checkbox label="Tay nét khi cử động nhanh (chậm hơn ~10–25%)" checked={sharpHands} onChange={setSharpHands} />
+          <Checkbox
+            label="Giữ khuôn mặt giống ảnh gốc (ghép lại mặt từ ảnh nhân vật, thêm chút thời gian)"
+            checked={faceLock}
+            onChange={setFaceLock}
+          />
         </div>
 
         {duration !== null && duration > 90 && (
           <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
-            <AlertTriangle className="h-3.5 w-3.5" /> Video dài: nền có thể trôi dần sau vài chục giây.
+            <AlertTriangle className="h-3.5 w-3.5" /> Video dài: nhân vật có thể lệch dần khỏi ảnh gốc sau vài chục giây.
           </p>
         )}
 

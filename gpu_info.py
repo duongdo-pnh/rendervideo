@@ -56,6 +56,26 @@ def current_gpu_name() -> str:
 
 
 @lru_cache(maxsize=1)
+def driver_version() -> str:
+    """NVIDIA driver version reported by nvidia-smi ('580.95.05'), or '' if unavailable.
+    Cached: a driver upgrade needs a reboot."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            capture_output=True, text=True, timeout=10, check=True,
+        )
+        return out.stdout.splitlines()[0].strip()
+    except Exception:
+        return ""
+
+
+def driver_major() -> int:
+    """Major part of driver_version() (580 for '580.95.05'), 0 if unknown."""
+    head = driver_version().split(".", 1)[0]
+    return int(head) if head.isdigit() else 0
+
+
+@lru_cache(maxsize=1)
 def latentsync_blocked() -> bool:
     """True on a plain RTX 3080 (not the Ti). Set BYSCOM_ALLOW_LATENTSYNC=1 to lift the
     block for testing on that card."""

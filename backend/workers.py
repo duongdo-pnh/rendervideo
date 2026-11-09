@@ -164,10 +164,10 @@ def start_all() -> None:
         _kill_stale_worker(script)
         _spawn(script)
 
-    # An update ships fun5b/ but not its venvs/models: install them in the background when
-    # this machine can run Fun-5B (no-op once installed, or on GPUs under ~20 GB).
-    import fun5b_setup
-    fun5b_setup.auto_start()
+    # An update ships wan2/ but not its venvs/models: install them in the background when
+    # this machine can run Wan2 (no-op once installed, or on GPUs under ~20 GB).
+    import wan2_setup
+    wan2_setup.auto_start()
 
 
 def spawn_akali_bridge() -> None:

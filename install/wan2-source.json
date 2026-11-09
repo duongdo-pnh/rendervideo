@@ -1,0 +1,5 @@
+{
+  "repo": "https://github.com/comfyanonymous/ComfyUI.git",
+  "commit": "1332fabfcc507aa7c548cd5152071ed494c207e8",
+  "note": "Wan2 (FireRed + Wan-Animate-2) runs ComfyUI 0.44.0 from this checkout (engines/Wan2/ComfyUI), unpatched and without custom nodes: Wan2ToVideo / Wan2Cache are built in. wan2/graph.py's node names are tied to this commit. Validated on RTX 3090, 2026-11-07."
+}

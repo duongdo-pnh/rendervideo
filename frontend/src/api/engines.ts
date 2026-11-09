@@ -1,23 +1,23 @@
 import { api } from './client'
 import type {
-  DeletedJobsResponse, Fun5bInfo, Fun5bInstallStatus, Fun5bPlate, Fun5bPlateLookup, Fun5bServerStatus, Fun5bStopResponse,
+  DeletedJobsResponse, Wan2Info, Wan2InstallStatus, Wan2Plate, Wan2PlateLookup, Wan2ServerStatus, Wan2StopResponse,
 } from '../types/api'
 
-const BASE = '/api/engines/fun5b'
+const BASE = '/api/engines/wan2'
 
-export function getFun5bInfo(): Promise<Fun5bInfo> {
+export function getWan2Info(): Promise<Wan2Info> {
   return api.get(BASE)
 }
 
-export function getFun5bServer(): Promise<Fun5bServerStatus> {
+export function getWan2Server(): Promise<Wan2ServerStatus> {
   return api.get(`${BASE}/server`)
 }
 
-export function stopFun5bServer(): Promise<Fun5bStopResponse> {
+export function stopWan2Server(): Promise<Wan2StopResponse> {
   return api.post(`${BASE}/server/stop`)
 }
 
-export function listPlates(): Promise<Fun5bPlate[]> {
+export function listPlates(): Promise<Wan2Plate[]> {
   return api.get(`${BASE}/plates`)
 }
 
@@ -30,13 +30,13 @@ export function plateImageUrl(id: string, kind: 'plate' | 'source' = 'plate'): s
 }
 
 /** Whether this character image already has a saved clean background (no ~7 min FireRed wait). */
-export function lookupPlate(image: File): Promise<Fun5bPlateLookup> {
+export function lookupPlate(image: File): Promise<Wan2PlateLookup> {
   const form = new FormData()
   form.append('image', image)
   return api.postForm(`${BASE}/plates/lookup`, form)
 }
 
 /** Start (or retry) the background install of the engine; it also starts by itself at app start. */
-export function startFun5bInstall(): Promise<Fun5bInstallStatus> {
+export function startWan2Install(): Promise<Wan2InstallStatus> {
   return api.post(`${BASE}/install`)
 }

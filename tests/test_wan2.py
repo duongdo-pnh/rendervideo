@@ -1,7 +1,7 @@
-"""Fun-5B engine wiring: DB rows, the worker's command line, the adapter and the API.
+"""Wan2 engine wiring: DB rows, the worker's command line, the adapter and the API.
 
-The engine itself (fun5b/, engines/Fun5B/.venv) is not exercised here — it needs the GPU and
-~54GB of models; see docs/FUN5B_INTEGRATION_PLAN.md for the manual end-to-end check.
+The engine itself (wan2/, engines/Wan2/.venv) is not exercised here — it needs the GPU and
+~54GB of models; see docs/WAN2_INTEGRATION_PLAN.md for the manual end-to-end check.
 """
 import io
 import json
@@ -14,11 +14,11 @@ import numpy as np
 from PIL import Image
 
 import database as db
-import fun5b_adapter
+import wan2_adapter
 import job_files
 import queue_worker
 import tts_db
-from fun5b import plate_key
+from wan2 import plate_key
 
 
 class _TempDb(unittest.TestCase):
@@ -35,32 +35,32 @@ class _TempDb(unittest.TestCase):
         tts_db.init_db()
 
 
-class Fun5bJobRowTests(_TempDb):
-    def test_add_fun5b_job_stores_its_options_and_neutral_lipsync_columns(self):
-        job_id = db.add_fun5b_job("a", "/x/image.png", "/x/video.mp4", preset="fast", seed=7,
+class Wan2JobRowTests(_TempDb):
+    def test_add_wan2_job_stores_its_options_and_neutral_lipsync_columns(self):
+        job_id = db.add_wan2_job("a", "/x/image.png", "/x/video.mp4", preset="fast", seed=7,
                                   keep_background=False, auto_background=False, table_line=0.8,
                                   sharp_hands=True, background_path="/x/background.png")
         row = db.get_job(job_id)
-        self.assertEqual(row["engine"], "fun5b")
+        self.assertEqual(row["engine"], "wan2")
         self.assertEqual((row["ref_image_path"], row["video_path"], row["audio_path"]),
                          ("/x/image.png", "/x/video.mp4", ""))
-        self.assertEqual((row["fun5b_preset"], row["seed"], row["keep_background"], row["auto_background"],
+        self.assertEqual((row["wan2_preset"], row["seed"], row["keep_background"], row["auto_background"],
                           row["table_line"], row["sharp_hands"], row["background_path"]),
                          ("fast", 7, 0, 0, 0.8, 1, "/x/background.png"))
 
     def test_rejects_unknown_preset_and_out_of_range_table_line(self):
         with self.assertRaises(ValueError):
-            db.add_fun5b_job("a", "i.png", "v.mp4", preset="Tự nhiên")
+            db.add_wan2_job("a", "i.png", "v.mp4", preset="Tự nhiên")
         with self.assertRaises(ValueError):
-            db.add_fun5b_job("a", "i.png", "v.mp4", table_line=1.0)
+            db.add_wan2_job("a", "i.png", "v.mp4", table_line=1.0)
 
-    def test_add_job_refuses_fun5b(self):
-        # The Excel/TTS path calls add_job(**render_config): a fun5b engine there must fail loudly.
+    def test_add_job_refuses_wan2(self):
+        # The Excel/TTS path calls add_job(**render_config): a wan2 engine there must fail loudly.
         with self.assertRaises(ValueError):
-            db.add_job("a", "v.mp4", "a.wav", "512", engine="fun5b")
+            db.add_job("a", "v.mp4", "a.wav", "512", engine="wan2")
 
     def test_progress_is_cleared_on_claim_and_retry_and_full_on_done(self):
-        job_id = db.add_fun5b_job("a", "i.png", "v.mp4")
+        job_id = db.add_wan2_job("a", "i.png", "v.mp4")
         db.claim_next_job()
         db.set_progress(job_id, 0.4)
         self.assertAlmostEqual(db.get_job(job_id)["progress"], 0.4)
@@ -75,11 +75,11 @@ class Fun5bJobRowTests(_TempDb):
 
 class WorkerCommandTests(_TempDb):
     def test_command_carries_every_option(self):
-        job_id = db.add_fun5b_job("a", "/u/image.png", "/u/video.mp4", preset="balanced", seed=3,
+        job_id = db.add_wan2_job("a", "/u/image.png", "/u/video.mp4", preset="balanced", seed=3,
                                   table_line=0.75, background_path="/u/background.png", sharp_hands=True)
-        cmd = queue_worker._fun5b_command(db.get_job(job_id), Path("/w/out.mp4"))
+        cmd = queue_worker._wan2_command(db.get_job(job_id), Path("/w/out.mp4"))
         args = dict(zip(cmd[2::2], cmd[3::2]))
-        self.assertEqual(args["--engine"], "fun5b")
+        self.assertEqual(args["--engine"], "wan2")
         self.assertEqual(args["--job-id"], str(job_id))
         self.assertEqual((args["--ref-image"], args["--video"], args["--output"]),
                          ("/u/image.png", "/u/video.mp4", "/w/out.mp4"))
@@ -88,13 +88,13 @@ class WorkerCommandTests(_TempDb):
         self.assertEqual(args["--background"], "/u/background.png")
 
     def test_automatic_table_line_and_no_background_are_left_out(self):
-        job_id = db.add_fun5b_job("a", "/u/image.png", "/u/video.mp4")
-        cmd = queue_worker._fun5b_command(db.get_job(job_id), Path("/w/out.mp4"))
+        job_id = db.add_wan2_job("a", "/u/image.png", "/u/video.mp4")
+        cmd = queue_worker._wan2_command(db.get_job(job_id), Path("/w/out.mp4"))
         self.assertNotIn("--table-line", cmd)
         self.assertNotIn("--background", cmd)
 
     def test_rejected_render_fails_without_retry(self):
-        job_id = db.add_fun5b_job("a", "/u/image.png", "/u/video.mp4")
+        job_id = db.add_wan2_job("a", "/u/image.png", "/u/video.mp4")
         job = db.claim_next_job()
         with patch.object(queue_worker, "_run_render", return_value=queue_worker.RENDER_EXIT_REJECTED), \
                 patch.object(queue_worker, "WORK_DIR", self.tmp / "work"), \
@@ -108,12 +108,12 @@ class WorkerCommandTests(_TempDb):
 
 
 class RenderJobCliTests(unittest.TestCase):
-    def test_fun5b_engine_goes_to_its_own_cli(self):
+    def test_wan2_engine_goes_to_its_own_cli(self):
         import render_job
 
-        argv = ["render_job.py", "--engine", "fun5b", "--job-id", "5", "--ref-image", "i.png",
+        argv = ["render_job.py", "--engine", "wan2", "--job-id", "5", "--ref-image", "i.png",
                 "--video", "v.mp4", "--output", "o.mp4", "--table-line", "0.5"]
-        with patch("sys.argv", argv), patch.object(render_job, "render_fun5b") as render:
+        with patch("sys.argv", argv), patch.object(render_job, "render_wan2") as render:
             render_job.main()
         args = render.call_args.args
         self.assertEqual(args[:4], (5, "i.png", "v.mp4", "o.mp4"))
@@ -122,57 +122,80 @@ class RenderJobCliTests(unittest.TestCase):
     def test_rejected_input_exits_with_the_no_retry_code(self):
         import render_job
 
-        argv = ["render_job.py", "--engine", "fun5b", "--job-id", "5", "--ref-image", "i.png",
+        argv = ["render_job.py", "--engine", "wan2", "--job-id", "5", "--ref-image", "i.png",
                 "--video", "v.mp4", "--output", "o.mp4"]
         with patch("sys.argv", argv), \
-                patch.object(render_job, "render_fun5b", side_effect=fun5b_adapter.RenderRejected("no person")), \
+                patch.object(render_job, "render_wan2", side_effect=wan2_adapter.RenderRejected("no person")), \
                 self.assertRaises(SystemExit) as exit_:
             render_job.main()
         self.assertEqual(exit_.exception.code, render_job.EXIT_REJECTED)
         self.assertEqual(render_job.EXIT_REJECTED, queue_worker.RENDER_EXIT_REJECTED)
 
 
-class ServerChunkMathTests(unittest.TestCase):
-    def test_chunk_count_matches_fun5b_render(self):
-        # fun5b_render_server._chunks needs torch; re-derive here from the same constants.
-        chunk, known = 121, 13
-
-        def chunks(generated):
-            return 1 if generated <= chunk else 1 + -(-(generated - chunk) // (chunk - known))
-
-        self.assertEqual(chunks(111), 1)   # 3s clip: 90 written + 21 lead-in frames
-        self.assertEqual(chunks(121), 1)
-        self.assertEqual(chunks(122), 2)
-        self.assertEqual(chunks(922), 9)   # 30s clip: 901 + 21
-        src = (Path(__file__).resolve().parent.parent / "fun5b_render_server.py").read_text()
-        self.assertIn("1 if generated <= CHUNK else 1 + math.ceil((generated - CHUNK) / (CHUNK - KNOWN))", src)
+class ServerSegmentTests(unittest.TestCase):
+    def test_server_runs_the_graph_segments(self):
+        # wan2_render_server needs torch; check it splits the clip with wan2.graph and keeps the frames it
+        # names (the segment maths itself: tests/test_wan2_graph.py).
+        src = (Path(__file__).resolve().parent.parent / "wan2_render_server.py").read_text()
+        self.assertIn("G.segments(total)", src)
+        self.assertIn('keep = (files[1:] if seg["cont"] else files)[: seg["new"]]', src)
 
 
 class AdapterTests(unittest.TestCase):
     def test_render_refuses_when_not_installed(self):
-        with patch.object(fun5b_adapter, "missing_files", return_value=["engines/Fun5B/.venv/bin/python"]):
-            with self.assertRaises(fun5b_adapter.RenderRejected):
-                fun5b_adapter.render(1, "i.png", "v.mp4", "o.mp4")
+        with patch.object(wan2_adapter, "missing_files", return_value=["engines/Wan2/.venv/bin/python"]):
+            with self.assertRaises(wan2_adapter.RenderRejected):
+                wan2_adapter.render(1, "i.png", "v.mp4", "o.mp4")
 
     def test_error_events_map_to_exceptions(self):
-        cases = [({"event": "error", "message": "x", "cancelled": True}, fun5b_adapter.RenderCancelled),
-                 ({"event": "error", "message": "no person", "retryable": False}, fun5b_adapter.RenderRejected),
+        cases = [({"event": "error", "message": "x", "cancelled": True}, wan2_adapter.RenderCancelled),
+                 ({"event": "error", "message": "no person", "retryable": False}, wan2_adapter.RenderRejected),
                  ({"event": "error", "message": "boom", "retryable": True}, RuntimeError)]
         for event, exc in cases:
             with self.subTest(event=event), tempfile.TemporaryDirectory() as tmp, \
-                    patch.object(fun5b_adapter, "missing_files", return_value=[]), \
-                    patch.object(fun5b_adapter, "ACTIVE_LOCK", Path(tmp) / "a.lock"), \
-                    patch.object(fun5b_adapter, "_ensure_server"), \
-                    patch.object(fun5b_adapter, "_connect"), \
-                    patch.object(fun5b_adapter, "_read_events", return_value=event):
+                    patch.object(wan2_adapter, "missing_files", return_value=[]), \
+                    patch.object(wan2_adapter, "ACTIVE_LOCK", Path(tmp) / "a.lock"), \
+                    patch.object(wan2_adapter, "_ensure_server"), \
+                    patch.object(wan2_adapter, "_connect"), \
+                    patch.object(wan2_adapter, "_read_events", return_value=event):
                 with self.assertRaises(exc):
-                    fun5b_adapter.render(1, "i.png", "v.mp4", str(Path(tmp) / "o.mp4"))
+                    wan2_adapter.render(1, "i.png", "v.mp4", str(Path(tmp) / "o.mp4"))
+
+    def test_busy_server_is_waited_for(self):
+        # A cancelled job keeps the server busy until its current chunk ends: the next job waits, it does not fail.
+        busy = {"event": "error", "message": "server đang render job #7", "retryable": True, "busy": True}
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(wan2_adapter, "missing_files", return_value=[]), \
+                patch.object(wan2_adapter, "ACTIVE_LOCK", Path(tmp) / "a.lock"), \
+                patch.object(wan2_adapter, "_ensure_server"), \
+                patch.object(wan2_adapter, "_connect"), \
+                patch.object(wan2_adapter.time, "sleep") as sleep, \
+                patch.object(wan2_adapter, "_read_events", side_effect=[busy, busy, {"event": "done", "frames": 3}]):
+            out = Path(tmp) / "o.mp4"
+            out.write_bytes(b"x")
+            self.assertEqual(wan2_adapter.render(1, "i.png", "v.mp4", str(out))["frames"], 3)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_ensure_stopped_is_a_noop_without_a_server(self):
-        with patch.object(fun5b_adapter, "_server_pids", return_value=[]), \
-                patch.object(fun5b_adapter, "_kill_server") as kill:
-            fun5b_adapter.ensure_stopped()
+        with patch.object(wan2_adapter, "_server_pids", return_value=[]), \
+                patch.object(wan2_adapter, "_comfy_pids", return_value=[]), \
+                patch.object(wan2_adapter, "_kill_server") as kill:
+            wan2_adapter.ensure_stopped()
         kill.assert_not_called()
+
+    def test_ensure_stopped_stops_an_orphan_comfyui(self):
+        with patch.object(wan2_adapter, "_server_pids", return_value=[]), \
+                patch.object(wan2_adapter, "_comfy_pids", return_value=[4242]), \
+                patch.object(wan2_adapter, "_kill_server", return_value=True) as kill:
+            wan2_adapter.ensure_stopped()
+        kill.assert_called_once()
+
+    def test_required_files_are_the_wan_animate_2_engine(self):
+        names = {p.name for p in wan2_adapter.REQUIRED_FILES}
+        self.assertIn("wan_animate_2_distill_int8_convrot.safetensors", names)
+        self.assertIn("main.py", names)
+        self.assertNotIn("diffusion_pytorch_model.safetensors", names)  # the old Fun-5B model
+        self.assertTrue(str(wan2_adapter.PYTHON).endswith("engines/Wan2/.venv/bin/python"))
 
 
 def _png(size=(400, 700), colour=(200, 30, 30)):
@@ -194,7 +217,7 @@ class ApiTests(_TempDb):
         for target, attr, value in ((dashboard_reporter, "dashboard_enabled", lambda: True),
                                     (jobs, "unavailable_reason", lambda: (None, [])),
                                     (engines, "unavailable_reason", lambda: (None, [])),
-                                    (fun5b_adapter, "PLATE_DIR", self.plates)):
+                                    (wan2_adapter, "PLATE_DIR", self.plates)):
             patcher = patch.object(target, attr, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -205,17 +228,17 @@ class ApiTests(_TempDb):
         data = {"product": "ao", "kind": "VIDEO_DEMO", **form}
         return self.client.post("/api/jobs/animate", files=files, data=data)
 
-    def test_animate_creates_a_queued_fun5b_job_with_its_uploads(self):
+    def test_animate_creates_a_queued_wan2_job_with_its_uploads(self):
         r = self._submit(preset="fast", seed="9", table_line="80", sharp_hands="true")
         self.assertEqual(r.status_code, 201, r.text)
         row = db.get_job(r.json()["job_id"])
-        self.assertEqual((row["engine"], row["status"], row["fun5b_preset"], row["seed"]),
-                         ("fun5b", "queued", "fast", 9))
+        self.assertEqual((row["engine"], row["status"], row["wan2_preset"], row["seed"]),
+                         ("wan2", "queued", "fast", 9))
         self.assertAlmostEqual(row["table_line"], 0.8)
         self.assertTrue(Path(row["ref_image_path"]).is_file())
         self.assertEqual(Path(row["ref_image_path"]).parent, Path(row["video_path"]).parent)
         listed = self.client.get("/api/jobs").json()[0]
-        self.assertEqual((listed["engine"], listed["fun5b_preset"], listed["sharp_hands"]), ("fun5b", "fast", True))
+        self.assertEqual((listed["engine"], listed["wan2_preset"], listed["sharp_hands"]), ("wan2", "fast", True))
         self.assertEqual(self.client.get(f"/api/jobs/{row['id']}/ref-image").status_code, 200)
 
     def test_animate_without_naming_fields_is_named_after_its_files(self):
@@ -235,16 +258,18 @@ class ApiTests(_TempDb):
     def test_animate_refused_when_engine_unavailable(self):
         from backend import jobs
 
-        with patch.object(jobs, "unavailable_reason", lambda: ("Chưa cài Fun-5B", ["x"])):
+        with patch.object(jobs, "unavailable_reason", lambda: ("Chưa cài Wan2", ["x"])):
             r = self._submit()
         self.assertEqual(r.status_code, 422)
         self.assertIn("Chưa cài", r.json()["detail"])
 
     def test_info_lists_presets(self):
-        info = self.client.get("/api/engines/fun5b").json()
+        info = self.client.get("/api/engines/wan2").json()
         self.assertTrue(info["available"])
-        self.assertEqual([p["key"] for p in info["presets"]], list(db.FUN5B_PRESETS))
+        # Only the validated Wan-Animate-2 preset is offered; every old key stays accepted by the DB.
+        self.assertEqual([(p["key"], p["steps"]) for p in info["presets"]], [("natural", 6)])
         self.assertEqual(info["defaults"]["preset"], "natural")
+        self.assertEqual(db.WAN2_PRESETS, ("fast", "balanced", "natural", "natural_light"))
 
     def test_plates_list_lookup_and_delete(self):
         from PIL import ImageOps
@@ -252,23 +277,23 @@ class ApiTests(_TempDb):
         image = Image.open(io.BytesIO(_png()))
         fitted = np.asarray(ImageOps.fit(image.convert("RGB"), (640, 1152), Image.LANCZOS))
         key = plate_key.cache_key(fitted.tobytes())
-        self.assertFalse(self.client.post("/api/engines/fun5b/plates/lookup",
+        self.assertFalse(self.client.post("/api/engines/wan2/plates/lookup",
                                           files={"image": ("a.png", _png(), "image/png")}).json()["cached"])
         Image.new("RGB", (640, 1152)).save(self.plates / f"{key}.png")
         (self.plates / f"{key}.json").write_text(json.dumps({"source_name": "nv.png", "last_used": "2026-10-30 10:00:00"}))
-        lookup = self.client.post("/api/engines/fun5b/plates/lookup", files={"image": ("a.png", _png(), "image/png")})
+        lookup = self.client.post("/api/engines/wan2/plates/lookup", files={"image": ("a.png", _png(), "image/png")})
         self.assertEqual(lookup.json(), {"id": key, "cached": True})
-        plates = self.client.get("/api/engines/fun5b/plates").json()
+        plates = self.client.get("/api/engines/wan2/plates").json()
         self.assertEqual([(p["id"], p["source_name"], p["has_source"]) for p in plates], [(key, "nv.png", False)])
-        self.assertEqual(self.client.get(f"/api/engines/fun5b/plates/{key}/image").status_code, 200)
-        self.assertEqual(self.client.get("/api/engines/fun5b/plates/..jobs/image").status_code, 404)
-        self.assertEqual(self.client.delete("/api/engines/fun5b/plates/not-a-plate-id").status_code, 404)
-        self.assertEqual(self.client.delete(f"/api/engines/fun5b/plates/{key}").status_code, 200)
-        self.assertEqual(self.client.get("/api/engines/fun5b/plates").json(), [])
+        self.assertEqual(self.client.get(f"/api/engines/wan2/plates/{key}/image").status_code, 200)
+        self.assertEqual(self.client.get("/api/engines/wan2/plates/..jobs/image").status_code, 404)
+        self.assertEqual(self.client.delete("/api/engines/wan2/plates/not-a-plate-id").status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/engines/wan2/plates/{key}").status_code, 200)
+        self.assertEqual(self.client.get("/api/engines/wan2/plates").json(), [])
 
     def test_server_status_when_not_running(self):
-        with patch.object(fun5b_adapter, "server_status", return_value=None):
-            self.assertEqual(self.client.get("/api/engines/fun5b/server").json()["running"], False)
+        with patch.object(wan2_adapter, "server_status", return_value=None):
+            self.assertEqual(self.client.get("/api/engines/wan2/server").json()["running"], False)
 
 
 if __name__ == "__main__":

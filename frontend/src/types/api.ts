@@ -1,8 +1,9 @@
 // Hand-transcribed from backend/models.py — keep in sync with that file.
 
 export type JobStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled'
-export type Engine = 'musetalk' | 'latentsync' | 'fun5b'
-export type Fun5bPresetKey = 'fast' | 'balanced' | 'natural' | 'natural_light'
+export type Engine = 'musetalk' | 'latentsync' | 'wan2'
+// All four keys stay accepted (database.WAN2_PRESETS); Wan-Animate-2 runs them at the same step count.
+export type Wan2PresetKey = 'fast' | 'balanced' | 'natural' | 'natural_light'
 export type ModelRes = '512' | '256'
 export type OutRes = 'Gốc' | '1080' | '720' | '480 Nhanh'
 export type InputType = 'real' | 'ai'
@@ -32,15 +33,17 @@ export interface JobOut {
   excel_file?: string | null
   drive_error?: string | null
   drive_folder?: string | null
-  /** 0..1 while rendering (Fun-5B only for now) */
+  /** 0..1 while rendering (engine 'wan2' = Wan-Animate-2 only for now) */
   progress?: number | null
-  // engine === 'fun5b' only
+  // engine === 'wan2' only
   ref_image_path?: string | null
-  fun5b_preset?: Fun5bPresetKey | null
+  wan2_preset?: Wan2PresetKey | null
   keep_background?: boolean | null
   auto_background?: boolean | null
   table_line?: number | null
+  /** stored as sent; no effect with Wan-Animate-2 */
   sharp_hands?: boolean | null
+  face_lock?: boolean | null
   has_background?: boolean | null
 }
 
@@ -249,18 +252,18 @@ export interface JobsSnapshot {
   priority_choices: PriorityChoice[]
 }
 
-// --- Fun-5B (backend/engines.py) ---
+// --- Character animation, engine key 'wan2': FireRed + Wan-Animate-2 (backend/engines.py) ---
 
-export interface Fun5bPreset {
-  key: Fun5bPresetKey
+export interface Wan2Preset {
+  key: Wan2PresetKey
   label: string
   steps: number
   note: string
-  /** measured render time of 10s of driving video on an RTX 3090 */
+  /** measured render time of 10s of driving video on an RTX 3090 (FireRed's first plate not included) */
   seconds_per_10s: number
 }
 
-export interface Fun5bInstallStatus {
+export interface Wan2InstallStatus {
   state: 'installed' | 'running' | 'failed' | 'skipped' | 'not_installed'
   step: number
   total: number
@@ -271,23 +274,25 @@ export interface Fun5bInstallStatus {
   models_gb: number
 }
 
-export interface Fun5bInfo {
+export interface Wan2Info {
   available: boolean
   reason?: string | null
   missing: string[]
   plate_available: boolean
-  presets: Fun5bPreset[]
+  /** only the validated preset(s); the UI hides the choice when there is one */
+  presets: Wan2Preset[]
   defaults: {
-    preset: Fun5bPresetKey
+    preset: Wan2PresetKey
     seed: number
     keep_background: boolean
     auto_background: boolean
     sharp_hands: boolean
+    face_lock: boolean
   }
-  install: Fun5bInstallStatus
+  install: Wan2InstallStatus
 }
 
-export interface Fun5bServerStatus {
+export interface Wan2ServerStatus {
   running: boolean
   loaded: boolean
   busy: boolean
@@ -297,12 +302,12 @@ export interface Fun5bServerStatus {
   gpu_total_mb?: number | null
 }
 
-export interface Fun5bStopResponse {
+export interface Wan2StopResponse {
   stopped: boolean
   message: string
 }
 
-export interface Fun5bPlate {
+export interface Wan2Plate {
   id: string
   source_name?: string | null
   created_at?: string | null
@@ -311,7 +316,7 @@ export interface Fun5bPlate {
   has_source: boolean
 }
 
-export interface Fun5bPlateLookup {
+export interface Wan2PlateLookup {
   id: string
   cached: boolean
 }

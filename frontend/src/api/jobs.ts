@@ -45,7 +45,7 @@ export function clearJobsByStatus(status: string): Promise<DeletedJobsResponse> 
   return api.post(`/api/jobs/clear/${status}`)
 }
 
-/** Fun-5B character animation job (backend/jobs.py submit_animate_job). */
+/** Wan2 character animation job (backend/jobs.py submit_animate_job). */
 export function createAnimateJob(form: FormData): Promise<JobSubmitResponse> {
   return api.postForm('/api/jobs/animate', form)
 }

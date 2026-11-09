@@ -27,7 +27,7 @@ import { Badge } from '../../components/Badge'
 import { groupByExcelFile, type ExcelFileGroup } from '../../utils/groupByExcelFile'
 import type { JobOut } from '../../types/api'
 
-const ENGINE_LABEL: Record<string, string> = { musetalk: 'MuseTalk', latentsync: 'LatentSync', fun5b: 'Fun-5B' }
+const ENGINE_LABEL: Record<string, string> = { musetalk: 'MuseTalk', latentsync: 'LatentSync', wan2: 'Wan2' }
 
 function renderSeconds(job: JobOut): number | null {
   if (!job.started_at) return null
@@ -305,8 +305,8 @@ export function QueueStatusTab() {
                       <td className="px-2 py-2 font-mono text-xs text-slate-500 sm:px-4">#{job.id}</td>
                       <td className="max-w-[56px] truncate px-2 py-2 font-medium sm:max-w-[220px] sm:px-4">
                         <span className="flex items-center gap-2">
-                          {job.engine === 'fun5b' && (
-                            <img src={jobRefImageUrl(job.id)} alt="" title="Fun-5B · ảnh nhân vật" loading="lazy"
+                          {job.engine === 'wan2' && (
+                            <img src={jobRefImageUrl(job.id)} alt="" title="Wan2 · ảnh nhân vật" loading="lazy"
                               className="hidden h-8 w-[18px] shrink-0 rounded object-cover sm:block"
                               onError={(e) => (e.currentTarget.style.display = 'none')} />
                           )}
@@ -334,7 +334,7 @@ export function QueueStatusTab() {
                       </td>
                       <td className="hidden px-4 py-2 text-xs text-slate-500 min-[1900px]:table-cell">{ENGINE_LABEL[job.engine] ?? job.engine}</td>
                       <td className="hidden px-4 py-2 text-xs text-slate-500 min-[1900px]:table-cell">
-                        {job.engine === 'fun5b' ? job.fun5b_preset : job.model_res}
+                        {job.engine === 'wan2' ? job.wan2_preset : job.model_res}
                       </td>
                       <td className="hidden px-4 py-2 text-xs min-[1900px]:table-cell">{job.priority}</td>
                       <td className="hidden whitespace-nowrap px-4 py-2 text-xs xl:table-cell">

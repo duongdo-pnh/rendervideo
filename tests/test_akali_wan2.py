@@ -1,4 +1,4 @@
-"""akali_bridge's Fun-5B branch (doc_api/AKALI_FUN5B.md): engines on claim, folder detection,
+"""akali_bridge's Wan2 branch (doc_api/AKALI_WAN2.md): engines on claim, folder detection,
 params, result folder hygiene, upload retries and the /complete | /fail | /cancel mapping.
 akali and Drive are mocked; the render itself is simulated by editing the render job row."""
 import tempfile
@@ -33,45 +33,45 @@ class _TempDb(unittest.TestCase):
 
 
 class ClaimEnginesTests(unittest.TestCase):
-    def test_fun5b_only_when_installed_and_not_installing(self):
-        import fun5b_adapter
-        import fun5b_setup
+    def test_wan2_only_when_installed_and_not_installing(self):
+        import wan2_adapter
+        import wan2_setup
 
         with patch.object(ab.gpu_info, "latentsync_blocked", return_value=False):
-            with patch.object(fun5b_adapter, "unavailable_reason", return_value=(None, [])), \
-                    patch.object(fun5b_setup, "running", return_value=False):
-                self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync", "fun5b"])
-            with patch.object(fun5b_adapter, "unavailable_reason", return_value=(None, [])), \
-                    patch.object(fun5b_setup, "running", return_value=True):
+            with patch.object(wan2_adapter, "unavailable_reason", return_value=(None, [])), \
+                    patch.object(wan2_setup, "running", return_value=False):
+                self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync", "wan2"])
+            with patch.object(wan2_adapter, "unavailable_reason", return_value=(None, [])), \
+                    patch.object(wan2_setup, "running", return_value=True):
                 self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync"])
-            with patch.object(fun5b_adapter, "unavailable_reason", return_value=("Chưa cài", ["x"])):
+            with patch.object(wan2_adapter, "unavailable_reason", return_value=("Chưa cài", ["x"])):
                 self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync"])
 
     def test_blocked_latentsync_and_broken_checks_never_break_claim(self):
-        import fun5b_adapter
+        import wan2_adapter
 
         with patch.object(ab.gpu_info, "latentsync_blocked", return_value=True), \
-                patch.object(fun5b_adapter, "unavailable_reason", side_effect=OSError("boom")):
+                patch.object(wan2_adapter, "unavailable_reason", side_effect=OSError("boom")):
             self.assertEqual(ab._claim_engines(), ["musetalk"])
 
     def test_claim_sends_engines(self):
-        with patch.object(ab, "_claim_engines", return_value=["musetalk", "fun5b"]), \
+        with patch.object(ab, "_claim_engines", return_value=["musetalk", "wan2"]), \
                 patch.object(ab, "_base_url", return_value="http://akali"), \
                 patch.object(ab, "_worker_key", return_value="k"), \
                 patch.object(ab, "_worker_id", return_value="render-01"), \
                 patch.object(ab.requests, "post") as post:
             post.return_value.status_code = 204
             self.assertIsNone(ab.claim())
-        self.assertEqual(post.call_args.kwargs["json"], {"worker_id": "render-01", "engines": ["musetalk", "fun5b"]})
+        self.assertEqual(post.call_args.kwargs["json"], {"worker_id": "render-01", "engines": ["musetalk", "wan2"]})
 
 
-class IdentifyFun5bFilesTests(_TempDb):
+class IdentifyWan2FilesTests(_TempDb):
     def test_akali_names_and_background(self):
-        image, video, bg = ab._identify_fun5b_files(self.folder("nhan_vat.png", "video_mau.mp4", "background.jpg"))
+        image, video, bg = ab._identify_wan2_files(self.folder("nhan_vat.png", "video_mau.mp4", "background.jpg"))
         self.assertEqual((image.name, video.name, bg.name), ("nhan_vat.png", "video_mau.mp4", "background.jpg"))
 
     def test_any_names_other_files_ignored(self):
-        image, video, bg = ab._identify_fun5b_files(self.folder("co gai.JPG", "mau.MOV", "ghi chu.xlsx"))
+        image, video, bg = ab._identify_wan2_files(self.folder("co gai.JPG", "mau.MOV", "ghi chu.xlsx"))
         self.assertEqual((image.name, video.name, bg), ("co gai.JPG", "mau.MOV", None))
 
     def test_wrong_counts_are_not_retryable(self):
@@ -83,62 +83,62 @@ class IdentifyFun5bFilesTests(_TempDb):
                 for n in names:
                     (d / n).write_bytes(b"x")
                 with self.assertRaises(ab.BridgeFailure) as err:
-                    ab._identify_fun5b_files(d)
+                    ab._identify_wan2_files(d)
                 self.assertFalse(err.exception.retryable)
 
 
-class Fun5bOptionsTests(unittest.TestCase):
+class Wan2OptionsTests(unittest.TestCase):
     def test_defaults(self):
-        self.assertEqual(ab._fun5b_options({"engine": "fun5b"}), {
+        self.assertEqual(ab._wan2_options({"engine": "wan2"}), {
             "preset": "natural", "seed": 42, "keep_background": True, "auto_background": True,
-            "table_line": None, "sharp_hands": False})
+            "table_line": None, "sharp_hands": True, "face_lock": True})
 
     def test_values_and_table_line_percent(self):
-        opts = ab._fun5b_options({"preset": "fast", "seed": "7", "keep_background": False,
+        opts = ab._wan2_options({"preset": "fast", "seed": "7", "keep_background": False,
                                   "auto_background": "false", "table_line": 78, "sharp_hands": 1})
         self.assertEqual((opts["preset"], opts["seed"], opts["keep_background"], opts["auto_background"],
                           opts["sharp_hands"]), ("fast", 7, False, False, True))
         self.assertAlmostEqual(opts["table_line"], 0.78)
-        self.assertIsNone(ab._fun5b_options({"table_line": 0})["table_line"])
+        self.assertIsNone(ab._wan2_options({"table_line": 0})["table_line"])
 
     def test_bad_values_are_not_retryable(self):
         for params in ({"preset": "Tự nhiên"}, {"seed": "abc"}, {"table_line": 100}, {"table_line": "x"}):
             with self.subTest(params=params), self.assertRaises(ab.BridgeFailure) as err:
-                ab._fun5b_options(params)
+                ab._wan2_options(params)
             self.assertFalse(err.exception.retryable)
 
 
-class PrepareFun5bTests(_TempDb):
+class PrepareWan2Tests(_TempDb):
     def test_queues_one_render_job_and_cleans_the_result_folder(self):
         folder = self.folder("nhan_vat.png", "video_mau.mp4")
         with patch.object(ab.gdrive, "drive_enabled", return_value=True), \
                 patch.object(ab, "_result_folder_id", return_value="FOLDER"), \
                 patch.object(ab.gdrive, "trash_folder_contents", return_value=["old.mp4"]) as trash:
-            batch_id, folder_name = ab._prepare_and_submit_fun5b(55, folder, {"engine": "fun5b", "table_line": 80})
+            batch_id, folder_name = ab._prepare_and_submit_wan2(55, folder, {"engine": "wan2", "table_line": 80})
         trash.assert_called_once_with("FOLDER")
-        self.assertEqual(folder_name, "fun5b__job55")
-        row = db.get_job(int(batch_id.removeprefix("fun5b:")))
-        self.assertEqual((row["engine"], row["drive_folder"], row["status"]), ("fun5b", "fun5b__job55", "queued"))
+        self.assertEqual(folder_name, "wan2__job55")
+        row = db.get_job(int(batch_id.removeprefix("wan2:")))
+        self.assertEqual((row["engine"], row["drive_folder"], row["status"]), ("wan2", "wan2__job55", "queued"))
         self.assertTrue(row["ref_image_path"].endswith("nhan_vat.png"))
         self.assertAlmostEqual(row["table_line"], 0.8)
 
     def test_no_drive_means_another_machine_should_take_it(self):
         with patch.object(ab.gdrive, "drive_enabled", return_value=False), \
                 self.assertRaises(ab.BridgeFailure) as err:
-            ab._prepare_and_submit_fun5b(55, self.folder("a.png", "b.mp4"), {})
+            ab._prepare_and_submit_wan2(55, self.folder("a.png", "b.mp4"), {})
         self.assertTrue(err.exception.retryable)
         self.assertEqual(db.list_jobs(), [])
 
 
-class FinishFun5bTests(_TempDb):
-    """_finish_fun5b against a render job row in each final state."""
+class FinishWan2Tests(_TempDb):
+    """_finish_wan2 against a render job row in each final state."""
 
     def setUp(self):
         super().setUp()
-        self.job_id = db.add_fun5b_job("fun5b_job9", "/i.png", "/v.mp4", drive_folder="fun5b__job9")
+        self.job_id = db.add_wan2_job("wan2_job9", "/i.png", "/v.mp4", drive_folder="wan2__job9")
         with ab._connect() as con:
             con.execute("INSERT INTO akali_batches (akali_job_id, claim_token, batch_id, excel_stem) VALUES (9, 't', ?, ?)",
-                        (f"fun5b:{self.job_id}", "fun5b__job9"))
+                        (f"wan2:{self.job_id}", "wan2__job9"))
         self.calls = []
         for name in ("complete", "fail", "cancel"):
             p = patch.object(ab, name, side_effect=lambda *a, _n=name, **k: self.calls.append((_n, a, k)))
@@ -154,7 +154,7 @@ class FinishFun5bTests(_TempDb):
         self.addCleanup(p.stop)
 
     def run_finish(self):
-        ab._finish_fun5b(9, "t", f"fun5b:{self.job_id}", "fun5b__job9")
+        ab._finish_wan2(9, "t", f"wan2:{self.job_id}", "wan2__job9")
         with ab._connect() as con:
             return con.execute("SELECT status FROM akali_batches WHERE akali_job_id = 9").fetchone()["status"]
 
@@ -206,7 +206,7 @@ class FinishFun5bTests(_TempDb):
             db.set_drive_result(self.job_id, link="https://drive.google.com/file/d/NEW/view")
 
         with patch.object(ab.time, "monotonic", side_effect=lambda: next(clock)), \
-                patch.object(ab, "_retry_fun5b_upload", side_effect=reupload) as retry, \
+                patch.object(ab, "_retry_wan2_upload", side_effect=reupload) as retry, \
                 patch.object(ab, "_result_folder_id", return_value="F"), \
                 patch.object(ab.gdrive, "trash_folder_contents", return_value=[]):
             status = self.run_finish()
@@ -218,9 +218,9 @@ class FinishFun5bTests(_TempDb):
         self.set_row(status="done", output_path="/r/v.mp4", drive_error="timed out")
         clock = iter(range(0, 100000, 100))
         with patch.object(ab.time, "monotonic", side_effect=lambda: next(clock)), \
-                patch.object(ab, "_retry_fun5b_upload", side_effect=RuntimeError("still down")) as retry:
+                patch.object(ab, "_retry_wan2_upload", side_effect=RuntimeError("still down")) as retry:
             status = self.run_finish()
-        self.assertEqual(retry.call_count, len(ab._FUN5B_UPLOAD_RETRY_DELAYS))
+        self.assertEqual(retry.call_count, len(ab._WAN2_UPLOAD_RETRY_DELAYS))
         (name, args, kwargs), = self.calls
         self.assertEqual((name, kwargs["retryable"]), ("fail", True))
         self.assertEqual(status, "abandoned")
@@ -237,9 +237,9 @@ class FinishFun5bTests(_TempDb):
 
     def test_progress_follows_the_render_job(self):
         self.set_row(status="rendering", progress=0.5)
-        self.assertEqual(ab._fun5b_progress(db.get_job(self.job_id)), 50)
+        self.assertEqual(ab._wan2_progress(db.get_job(self.job_id)), 50)
         self.set_row(status="done")
-        self.assertEqual(ab._fun5b_progress(db.get_job(self.job_id)), ab._FUN5B_UPLOADING_PROGRESS)
+        self.assertEqual(ab._wan2_progress(db.get_job(self.job_id)), ab._WAN2_UPLOADING_PROGRESS)
 
 
 class DriveHelpersTests(unittest.TestCase):

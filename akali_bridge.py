@@ -50,11 +50,12 @@ _PLACEHOLDER_VOICE = "__akali_placeholder__"
 _VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".webm", ".avi")
 _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
-# Fun-5B (ảnh nhân vật + video mẫu, không Excel/TTS) — doc_api/AKALI_FUN5B.md.
-FUN5B_ENGINE = "fun5b"
-_FUN5B_BATCH_PREFIX = "fun5b:"  # akali_batches.batch_id = "fun5b:<render job id>"
-_FUN5B_UPLOAD_RETRY_DELAYS = (60, 180, 600)  # giây chờ trước mỗi lần thử upload lại (§5.4)
-_FUN5B_UPLOADING_PROGRESS = 97  # render xong, đang đẩy lên Drive
+# Engine "wan2" (ảnh nhân vật + video mẫu, không Excel/TTS; nay chạy FireRed + Wan-Animate-2 qua
+# ComfyUI, khoá engine giữ tên cũ) — doc_api/AKALI_WAN2.md.
+WAN2_ENGINE = "wan2"
+_WAN2_BATCH_PREFIX = "wan2:"  # akali_batches.batch_id = "wan2:<render job id>"
+_WAN2_UPLOAD_RETRY_DELAYS = (60, 180, 600)  # giây chờ trước mỗi lần thử upload lại (§5.4)
+_WAN2_UPLOADING_PROGRESS = 97  # render xong, đang đẩy lên Drive
 
 _RUNNING = True
 _LOCK_FILE = None
@@ -197,11 +198,13 @@ def _post(path, payload, timeout=15):
 
 
 def _claim_engines():
-    """Engine máy này chạy được NGAY LÚC NÀY, gửi kèm mỗi lần claim (doc_api/AKALI_FUN5B.md §4).
+    """Engine máy này chạy được NGAY LÚC NÀY, gửi kèm mỗi lần claim (doc_api/AKALI_WAN2.md §4).
 
-    musetalk luôn có; latentsync theo đúng điều kiện của UI chọn engine (gpu_info); fun5b chỉ khi
-    đã tự cài xong (và không đang cài dở) và GPU đủ VRAM. Tính lại mỗi lần vì máy có thể vừa tự
-    cài xong Fun-5B giữa chừng. Kiểm tra lỗi thì bỏ engine đó đi, không bao giờ làm hỏng claim."""
+    musetalk luôn có; latentsync theo đúng điều kiện của UI chọn engine (gpu_info); wan2 chỉ khi
+    đã tự cài xong bản Wan-Animate-2 (và không đang cài dở), GPU đủ VRAM và driver NVIDIA đủ mới
+    (wan2_adapter.unavailable_reason). Máy còn bản Wan2 cũ thì chưa khai báo wan2 cho tới khi tự
+    cài lại xong. Tính lại mỗi lần vì máy có thể vừa tự cài xong giữa chừng. Kiểm tra lỗi thì bỏ
+    engine đó đi, không bao giờ làm hỏng claim."""
     engines = ["musetalk"]
     try:
         if not gpu_info.latentsync_blocked():
@@ -209,13 +212,13 @@ def _claim_engines():
     except Exception as e:
         _log(f"không kiểm tra được latentsync, bỏ khỏi engines: {e}")
     try:
-        import fun5b_adapter
-        import fun5b_setup
+        import wan2_adapter
+        import wan2_setup
 
-        if fun5b_adapter.unavailable_reason()[0] is None and not fun5b_setup.running():
-            engines.append(FUN5B_ENGINE)
+        if wan2_adapter.unavailable_reason()[0] is None and not wan2_setup.running():
+            engines.append(WAN2_ENGINE)
     except Exception as e:
-        _log(f"không kiểm tra được fun5b, bỏ khỏi engines: {e}")
+        _log(f"không kiểm tra được wan2, bỏ khỏi engines: {e}")
     return engines
 
 
@@ -508,17 +511,17 @@ def _prepare_and_submit(akali_job_id, folder, params):
     return batch_id, excel_stem
 
 
-# ---------------------------------------------------------------- Fun-5B (doc_api/AKALI_FUN5B.md)
+# ------------------------------------------- engine wan2 = Wan-Animate-2 (doc_api/AKALI_WAN2.md)
 #
-# Một job akali = 1 ảnh nhân vật + 1 video mẫu = 1 render job (engine fun5b), không Excel/TTS.
-# Kết quả đẩy vào folder Drive riêng "fun5b__job<id>" chỉ chứa đúng video thành phẩm: akali trừ
+# Một job akali = 1 ảnh nhân vật + 1 video mẫu = 1 render job (engine wan2), không Excel/TTS.
+# Kết quả đẩy vào folder Drive riêng "wan2__job<id>" chỉ chứa đúng video thành phẩm: akali trừ
 # point theo tổng độ dài video trong folder output_url (§3.3).
 
-def _fun5b_folder_name(akali_job_id):
-    return f"fun5b__job{akali_job_id}"
+def _wan2_folder_name(akali_job_id):
+    return f"wan2__job{akali_job_id}"
 
 
-def _identify_fun5b_files(folder):
+def _identify_wan2_files(folder):
     """(ảnh nhân vật, video mẫu, ảnh nền | None), nhận diện theo đuôi file (§2): akali đặt tên
     nhan_vat.* / video_mau.* / background.*, nhưng folder người dùng tự dựng cũng phải chạy được.
     File khác (vd .xlsx) bị bỏ qua. Raise BridgeFailure(retryable=False) nếu sai số lượng."""
@@ -546,15 +549,16 @@ def _flag(params, key, default):
     return bool(value)
 
 
-def _fun5b_options(params):
-    """params akali -> kwargs của db.add_fun5b_job (§3.1). Thiếu khoá thì dùng mặc định; giá trị
-    sai thì BridgeFailure(retryable=False) — job khác máy cũng sai y hệt."""
-    preset = params.get("preset") or db.FUN5B_DEFAULT_PRESET
-    if preset not in db.FUN5B_PRESETS:
-        raise BridgeFailure(f"preset không hợp lệ: {preset!r} (dùng {', '.join(db.FUN5B_PRESETS)})", retryable=False)
+def _wan2_options(params):
+    """params akali -> kwargs của db.add_wan2_job (§3.1). Thiếu khoá thì dùng mặc định; giá trị
+    sai thì BridgeFailure(retryable=False) — job khác máy cũng sai y hệt. Cả 4 preset vẫn hợp lệ (nay
+    cùng số bước); sharp_hands vẫn nhận và lưu nhưng không còn tác dụng."""
+    preset = params.get("preset") or db.WAN2_DEFAULT_PRESET
+    if preset not in db.WAN2_PRESETS:
+        raise BridgeFailure(f"preset không hợp lệ: {preset!r} (dùng {', '.join(db.WAN2_PRESETS)})", retryable=False)
     seed = params.get("seed")
     try:
-        seed = db.FUN5B_DEFAULT_SEED if seed in (None, "") else int(seed)
+        seed = db.WAN2_DEFAULT_SEED if seed in (None, "") else int(seed)
     except (TypeError, ValueError):
         raise BridgeFailure(f"seed không hợp lệ: {seed!r}", retryable=False) from None
     table = params.get("table_line")
@@ -569,7 +573,8 @@ def _fun5b_options(params):
         "keep_background": _flag(params, "keep_background", True),
         "auto_background": _flag(params, "auto_background", True),
         "table_line": None if table is None else table / 100,
-        "sharp_hands": _flag(params, "sharp_hands", False),
+        "sharp_hands": _flag(params, "sharp_hands", True),
+        "face_lock": _flag(params, "face_lock", True),
     }
 
 
@@ -577,16 +582,16 @@ def _result_folder_id(folder_name):
     return gdrive.ensure_folder(gdrive.get_service(), folder_name, gdrive.default_folder_id())
 
 
-def _prepare_and_submit_fun5b(akali_job_id, folder, params):
+def _prepare_and_submit_wan2(akali_job_id, folder, params):
     """F1–F5: nhận diện file, kiểm params, dọn folder kết quả, đưa 1 render job vào hàng đợi.
     Trả (batch_id, tên folder kết quả) để lưu vào akali_batches như batch Excel."""
-    image, video, background = _identify_fun5b_files(folder)
-    options = _fun5b_options(params)
+    image, video, background = _identify_wan2_files(folder)
+    options = _wan2_options(params)
     if not gdrive.drive_enabled():
         # Không có Drive thì không có output_url -> không bao giờ /complete được. Để máy khác làm.
         raise BridgeFailure("máy render chưa bật upload Google Drive", retryable=True)
 
-    folder_name = _fun5b_folder_name(akali_job_id)
+    folder_name = _wan2_folder_name(akali_job_id)
     # F3 — "Chạy lại" trên akali giữ nguyên akali_job_id, nên folder có thể còn video của lần
     # trước (máy này hoặc máy khác cùng tài khoản Drive). Để lại thì akali tính point 2 lần.
     try:
@@ -597,20 +602,21 @@ def _prepare_and_submit_fun5b(akali_job_id, folder, params):
         _log(f"job #{akali_job_id}: folder {folder_name} còn {len(trashed)} file cũ — đã chuyển vào thùng rác")
 
     try:
-        render_job_id = db.add_fun5b_job(f"fun5b_job{akali_job_id}", image, video, background_path=background,
+        render_job_id = db.add_wan2_job(f"wan2_job{akali_job_id}", image, video, background_path=background,
                                          drive_folder=folder_name, **options)
     except ValueError as e:
-        raise BridgeFailure(f"tham số Fun-5B không hợp lệ: {e}", retryable=False) from e
-    _log(f"job #{akali_job_id}: Fun-5B render job #{render_job_id} ({image.name} + {video.name}, "
+        raise BridgeFailure(f"tham số Wan2 không hợp lệ: {e}", retryable=False) from e
+    _log(f"job #{akali_job_id}: Wan2 render job #{render_job_id} ({image.name} + {video.name}, "
          f"preset={options['preset']}) -> Drive/{folder_name}")
-    return f"{_FUN5B_BATCH_PREFIX}{render_job_id}", folder_name
+    return f"{_WAN2_BATCH_PREFIX}{render_job_id}", folder_name
 
 
-def _fun5b_progress(row):
-    """progress 0-100 cho heartbeat. jobs.progress của Fun-5B đã gồm cả giai đoạn nạp model / vẽ
-    nền / tách pose (render_job.FUN5B_STAGE_PROGRESS), không đứng yên ở 0 suốt ~10 phút đầu."""
+def _wan2_progress(row):
+    """progress 0-100 cho heartbeat. jobs.progress của job wan2 đã gồm cả giai đoạn nạp model / vẽ
+    nền (FireRed ~8.5 phút lần đầu) / căn khung nhân vật (render_job.WAN2_STAGE_PROGRESS), không đứng
+    yên ở 0 suốt ~10 phút đầu."""
     if row["status"] == db.STATUS_DONE:
-        return _FUN5B_UPLOADING_PROGRESS
+        return _WAN2_UPLOADING_PROGRESS
     if row["status"] == db.STATUS_RENDERING:
         return int((row.get("progress") or 0) * 100)
     return 0
@@ -621,7 +627,7 @@ def _is_drive_quota_error(error):
     return "storagequotaexceeded" in text or "storage quota has been exceeded" in text
 
 
-def _retry_fun5b_upload(row):
+def _retry_wan2_upload(row):
     """Upload lại video đã render (queue_worker chỉ thử 1 lần), cùng tên file và folder."""
     from queue_worker import _drive_safe_name
 
@@ -632,10 +638,10 @@ def _retry_fun5b_upload(row):
     db.set_drive_result(row["id"], link=info.get("webViewLink"))
 
 
-_FUN5B_UPLOAD_STUCK_SECONDS = 15 * 60  # done mà chưa có drive_link/drive_error: thread upload đã chết
+_WAN2_UPLOAD_STUCK_SECONDS = 15 * 60  # done mà chưa có drive_link/drive_error: thread upload đã chết
 
 
-def _wait_for_fun5b(akali_job_id, claim_token, render_job_id):
+def _wait_for_wan2(akali_job_id, claim_token, render_job_id):
     """Heartbeat tới khi render job có kết quả cuối. Trả (outcome, row):
     done | failed | cancelled | cancel_requested | drive_quota | drive_failed | missing | stopped,
     hoặc reason của 409 ('canceled' | 'lease_lost' | 'not_found' | 'unknown')."""
@@ -649,7 +655,7 @@ def _wait_for_fun5b(akali_job_id, claim_token, render_job_id):
             return "missing", None
         now = time.monotonic()
         if now >= next_heartbeat:
-            reason = heartbeat(akali_job_id, claim_token, _fun5b_progress(row))
+            reason = heartbeat(akali_job_id, claim_token, _wan2_progress(row))
             if reason:
                 return reason, row
             next_heartbeat = now + _heartbeat_seconds()
@@ -662,22 +668,22 @@ def _wait_for_fun5b(akali_job_id, claim_token, render_job_id):
                 return "done", row
             error = row.get("drive_error")
             done_since = done_since or now
-            if not error and now - done_since > _FUN5B_UPLOAD_STUCK_SECONDS:
+            if not error and now - done_since > _WAN2_UPLOAD_STUCK_SECONDS:
                 error = "upload Drive không kết thúc sau 15 phút"
                 db.set_drive_result(render_job_id, error=error)
             if error:
                 if _is_drive_quota_error(error):
                     return "drive_quota", row
-                if attempts >= len(_FUN5B_UPLOAD_RETRY_DELAYS):
+                if attempts >= len(_WAN2_UPLOAD_RETRY_DELAYS):
                     return "drive_failed", row
                 if retry_at is None:
-                    retry_at = now + _FUN5B_UPLOAD_RETRY_DELAYS[attempts]
+                    retry_at = now + _WAN2_UPLOAD_RETRY_DELAYS[attempts]
                     _log(f"job #{akali_job_id}: upload Drive lỗi ({error}) — thử lại sau "
-                         f"{_FUN5B_UPLOAD_RETRY_DELAYS[attempts]}s ({attempts + 1}/{len(_FUN5B_UPLOAD_RETRY_DELAYS)})")
+                         f"{_WAN2_UPLOAD_RETRY_DELAYS[attempts]}s ({attempts + 1}/{len(_WAN2_UPLOAD_RETRY_DELAYS)})")
                 elif now >= retry_at:
                     attempts, retry_at = attempts + 1, None
                     try:
-                        _retry_fun5b_upload(row)
+                        _retry_wan2_upload(row)
                         _log(f"job #{akali_job_id}: upload lại lên Drive OK")
                     except Exception as e:
                         db.set_drive_result(render_job_id, error=e)
@@ -686,10 +692,10 @@ def _wait_for_fun5b(akali_job_id, claim_token, render_job_id):
     return "stopped", None
 
 
-def _finish_fun5b(akali_job_id, claim_token, batch_id, folder_name):
+def _finish_wan2(akali_job_id, claim_token, batch_id, folder_name):
     """Bước 6–9 của nhánh F (§5.1) — dùng chung cho job mới và job nối lại lúc khởi động."""
-    render_job_id = int(batch_id[len(_FUN5B_BATCH_PREFIX):])
-    outcome, row = _wait_for_fun5b(akali_job_id, claim_token, render_job_id)
+    render_job_id = int(batch_id[len(_WAN2_BATCH_PREFIX):])
+    outcome, row = _wait_for_wan2(akali_job_id, claim_token, render_job_id)
 
     if outcome == "canceled":  # huỷ trên dashboard akali (nhánh H)
         _abandon_batch(akali_job_id, batch_id, folder_name, "akali báo canceled")
@@ -720,7 +726,7 @@ def _finish_fun5b(akali_job_id, claim_token, batch_id, folder_name):
     elif outcome == "drive_quota":
         failure = (f"Drive máy render hết dung lượng — dọn Drive rồi bấm Chạy lại ({row.get('drive_error')})", False)
     elif outcome == "drive_failed":
-        failure = (f"upload Drive lỗi sau {len(_FUN5B_UPLOAD_RETRY_DELAYS)} lần thử lại: {row.get('drive_error')}. "
+        failure = (f"upload Drive lỗi sau {len(_WAN2_UPLOAD_RETRY_DELAYS)} lần thử lại: {row.get('drive_error')}. "
                    f"Video vẫn ở máy render: {row.get('output_path')}", True)
     if failure:
         _log(f"job #{akali_job_id}: /fail retryable={failure[1]} — {failure[0]}")
@@ -895,8 +901,8 @@ def _export_and_upload(batch_id, excel_stem):
 def _finish_batch(akali_job_id, claim_token, batch_id, excel_stem):
     """Theo dõi tới khi xong (bước 10-11) rồi báo kết quả (bước 12-13) — dùng
     chung cho batch mới nộp lẫn batch cũ nối lại lúc khởi động (_resume_pending_batches)."""
-    if batch_id.startswith(_FUN5B_BATCH_PREFIX):
-        _finish_fun5b(akali_job_id, claim_token, batch_id, excel_stem)
+    if batch_id.startswith(_WAN2_BATCH_PREFIX):
+        _finish_wan2(akali_job_id, claim_token, batch_id, excel_stem)
         return
     outcome, succeeded, cancelled = _wait_for_batch(akali_job_id, claim_token, batch_id, excel_stem)
 
@@ -968,8 +974,8 @@ def _handle_job(job):
     else:
         try:
             folder = _download_batch_folder(akali_job_id, job.get("drive_file_id"))
-            if params.get("engine") == FUN5B_ENGINE:
-                batch_id, excel_stem = _prepare_and_submit_fun5b(akali_job_id, folder, params)
+            if params.get("engine") == WAN2_ENGINE:
+                batch_id, excel_stem = _prepare_and_submit_wan2(akali_job_id, folder, params)
             else:
                 batch_id, excel_stem = _prepare_and_submit(akali_job_id, folder, params)
         except BridgeFailure as e:

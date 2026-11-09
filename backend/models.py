@@ -35,27 +35,29 @@ class JobOut(BaseModel):
     batch_id: Optional[str] = None
     excel_file: Optional[str] = None
     progress: Optional[float] = None
-    # engine == "fun5b" only
+    # engine == "wan2" only
     ref_image_path: Optional[str] = None
-    fun5b_preset: Optional[str] = None
+    wan2_preset: Optional[str] = None
     keep_background: Optional[bool] = None
     auto_background: Optional[bool] = None
     table_line: Optional[float] = None
     sharp_hands: Optional[bool] = None
+    face_lock: Optional[bool] = None
     has_background: Optional[bool] = None
 
     @classmethod
     def from_row(cls, row: dict, batch: Optional[dict] = None) -> "JobOut":
-        fun5b = row["engine"] == "fun5b"
+        wan2 = row["engine"] == "wan2"
         return cls(
             progress=row.get("progress"),
-            ref_image_path=row.get("ref_image_path") if fun5b else None,
-            fun5b_preset=row.get("fun5b_preset") if fun5b else None,
-            keep_background=bool(row.get("keep_background")) if fun5b else None,
-            auto_background=bool(row.get("auto_background")) if fun5b else None,
-            table_line=row.get("table_line") if fun5b else None,
-            sharp_hands=bool(row.get("sharp_hands")) if fun5b else None,
-            has_background=bool(row.get("background_path")) if fun5b else None,
+            ref_image_path=row.get("ref_image_path") if wan2 else None,
+            wan2_preset=row.get("wan2_preset") if wan2 else None,
+            keep_background=bool(row.get("keep_background")) if wan2 else None,
+            auto_background=bool(row.get("auto_background")) if wan2 else None,
+            table_line=row.get("table_line") if wan2 else None,
+            sharp_hands=bool(row.get("sharp_hands")) if wan2 else None,
+            face_lock=bool(row.get("face_lock", 1)) if wan2 else None,
+            has_background=bool(row.get("background_path")) if wan2 else None,
             id=row["id"], name=row["name"], status=row["status"], engine=row["engine"],
             model_res=row["model_res"], out_res=row["out_res"], input_type=row["input_type"],
             guidance=row["guidance"], steps=row["steps"], seed=row["seed"],
@@ -76,24 +78,27 @@ class JobSubmitResponse(BaseModel):
     message: str
 
 
-class Fun5bPreset(BaseModel):
+class Wan2Preset(BaseModel):
     key: str
     label: str
     steps: int
     note: str
-    seconds_per_10s: int  # measured render time of 10s of driving video on an RTX 3090
+    # Measured render time of 10s of driving video on an RTX 3090 (Wan-Animate-2 at `steps`); a new
+    # image's first FireRed clean plate (~8.5 min) comes on top.
+    seconds_per_10s: int
 
 
-class Fun5bDefaults(BaseModel):
+class Wan2Defaults(BaseModel):
     preset: str
     seed: int
     keep_background: bool
     auto_background: bool
     sharp_hands: bool
+    face_lock: bool
 
 
-class Fun5bInstallStatus(BaseModel):
-    state: str  # installed | running | failed | skipped | not_installed  (fun5b_setup.status())
+class Wan2InstallStatus(BaseModel):
+    state: str  # installed | running | failed | skipped | not_installed  (wan2_setup.status())
     step: int
     total: int
     label: str
@@ -102,17 +107,17 @@ class Fun5bInstallStatus(BaseModel):
     models_gb: float
 
 
-class Fun5bInfo(BaseModel):
+class Wan2Info(BaseModel):
     available: bool
     reason: Optional[str] = None
     missing: list[str] = []
     plate_available: bool
-    presets: list[Fun5bPreset]
-    defaults: Fun5bDefaults
-    install: Fun5bInstallStatus
+    presets: list[Wan2Preset]
+    defaults: Wan2Defaults
+    install: Wan2InstallStatus
 
 
-class Fun5bServerStatus(BaseModel):
+class Wan2ServerStatus(BaseModel):
     running: bool
     loaded: bool = False
     busy: bool = False
@@ -122,12 +127,12 @@ class Fun5bServerStatus(BaseModel):
     gpu_total_mb: Optional[int] = None
 
 
-class Fun5bStopResponse(BaseModel):
+class Wan2StopResponse(BaseModel):
     stopped: bool
     message: str
 
 
-class Fun5bPlate(BaseModel):
+class Wan2Plate(BaseModel):
     id: str
     source_name: Optional[str] = None
     created_at: Optional[str] = None
@@ -136,7 +141,7 @@ class Fun5bPlate(BaseModel):
     has_source: bool
 
 
-class Fun5bPlateLookup(BaseModel):
+class Wan2PlateLookup(BaseModel):
     id: str
     cached: bool
 

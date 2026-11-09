@@ -8,13 +8,13 @@ import { useConfirm } from '../../components/ConfirmDialog'
 import { deletePlate, listPlates, plateImageUrl } from '../../api/engines'
 import { ApiError } from '../../api/client'
 import { formatBytes, formatDateTime } from '../../utils/format'
-import type { Fun5bPlate } from '../../types/api'
+import type { Wan2Plate } from '../../types/api'
 
-/** Clean backgrounds FireRed painted (fun5b_cache/plates): reused for the same character image. */
+/** Clean backgrounds FireRed painted (wan2_cache/plates): reused for the same character image. */
 export function PlatesTab() {
   const notify = useNotify()
   const confirm = useConfirm()
-  const [plates, setPlates] = useState<Fun5bPlate[]>([])
+  const [plates, setPlates] = useState<Wan2Plate[]>([])
   const [loading, setLoading] = useState(true)
 
   const load = async () => {
@@ -33,7 +33,7 @@ export function PlatesTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const remove = async (plate: Fun5bPlate) => {
+  const remove = async (plate: Wan2Plate) => {
     const ok = await confirm({
       message: `Xoá nền đã lưu${plate.source_name ? ` của "${plate.source_name}"` : ''}? Lần sau dùng ảnh này sẽ phải vẽ lại (~7 phút).`,
     })

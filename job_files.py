@@ -40,9 +40,9 @@ def write_upload_pair(video_name, video_bytes, audio_name, audio_bytes):
     return video_dst, audio_dst
 
 
-def write_fun5b_upload(image_name, image_bytes, video_name, video_bytes, background_name=None,
+def write_wan2_upload(image_name, image_bytes, video_name, video_bytes, background_name=None,
                        background_bytes=None):
-    """A Fun-5B job's uploads (character image, driving video, optional clean plate) in one
+    """A Wan2 job's uploads (character image, driving video, optional clean plate) in one
     uploads/<hex>/ dir, so cleanup_job_files() (keyed on video_path) removes all of them.
     Returns (image_dst, video_dst, background_dst or None)."""
     job_dir = UPLOADS_DIR / uuid.uuid4().hex[:12]

@@ -56,15 +56,15 @@ wandb/
 *.onnx
 *.npz
 *.zip
-/gfpgan/weights/
+/gfpgan/weights
 
 # --- runtime artifacts / caches ---
 /avatar_cache/
-/fun5b_cache
-.fun5b.sock
-.fun5b_start.lock
-.fun5b_active.lock
-.fun5b-setup.lock
+/wan2_cache
+.wan2.sock
+.wan2_start.lock
+.wan2_active.lock
+.wan2-setup.lock
 .musetalk_active.lock
 .musetalk_gate.lock
 /output/

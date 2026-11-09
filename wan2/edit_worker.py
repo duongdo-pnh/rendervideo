@@ -1,9 +1,9 @@
 """
-Run FireRed-Image-Edit-1.1 once: remove the person from one image. Started by fun5b/plate.py in its own environment
+Run FireRed-Image-Edit-1.1 once: remove the person from one image. Started by wan2/plate.py in its own environment
 (.venv-edit: diffusers 0.42 for QwenImageEditPlusPipeline; .venv-fun keeps the diffusers the video model was built
 with), so this file imports nothing from the repo.
 
-usage: engines/Fun5B/.venv-edit/bin/python -I fun5b/edit_worker.py --model-dir checkpoints/fun5b/firered-image-edit --in a.png --out b.png
+usage: engines/Wan2/.venv-edit/bin/python -I wan2/edit_worker.py --model-dir checkpoints/wan2/firered-image-edit --in a.png --out b.png
        --prompt "..." [--steps 40] [--cfg 4.0] [--size 768x1376] [--seed 0]
 
 The 16GB Qwen2.5-VL text encoder is put on the GPU first to encode the prompt and the " " negative, then freed, and
