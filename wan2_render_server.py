@@ -184,10 +184,22 @@ def _prepare(req, image, ref720, plate, job_in, cancelled):
     return box, size, segs
 
 
-def _sample(req, segs, size, job, emit, cancelled, steps):
+def _alpha(frame):
+    """RVM's alpha (HxWx1) of one frame on its own; the recurrent state of a video being matted is kept."""
+    matting, rec = STATE["matting"], STATE["matting"].rec
+    matting.reset()
+    try:
+        for _ in range(X.SETTLE):
+            _, alpha = matting(frame)
+        return alpha
+    finally:
+        matting.rec = rec
+
+
+def _sample(req, segs, size, job, emit, cancelled, steps, look=None):
     """Run the segments through ComfyUI in order; returns the kept frames' paths (output dir) in order."""
     client = STATE["client"]
-    out_root, kept, cont = COMFY_WORK / "output", [], None
+    out_root, kept, cont, steady = COMFY_WORK / "output", [], None, None
     seed = int(req.get("seed", config.DEFAULT_SEED))
     total_steps = len(segs) * steps
     for seg in segs:
@@ -208,7 +220,10 @@ def _sample(req, segs, size, job, emit, cancelled, steps):
         if not keep:
             raise ComfyError(f"segment {seg['seg']}: ComfyUI saved no frames")
         last = COMFY_WORK / "input" / job / f"last_{seg['seg']:03d}.png"
-        shutil.copyfile(keep[-1], last)
+        frame = np.asarray(Image.open(keep[-1]).convert("RGB"))
+        alpha = _alpha(frame)
+        steady = steady or X.Steady(frame, alpha, look)  # later segments start at the first one's look, see Steady
+        Image.fromarray(steady(frame, alpha)).save(last)
         cont = f"{job}/last_{seg['seg']:03d}.png"
         kept.extend(keep)
         emit("render", RENDER_SHARE * (base + steps) / total_steps, None)
@@ -236,10 +251,11 @@ def _render(req, emit, cancelled):
             raise Cancelled
         emit("pose", 0.0, "Đang căn khung nhân vật theo video mẫu…")
         box, size, segs = _prepare(req, image, ref720, plate, job_in, cancelled)
+        look = X.reference_look(STATE["matting"], ref720, box, size)  # her colour in the picture, see X.Look
         _release()
         _ensure_comfy(emit)  # stopped while FireRed painted
         emit("render", 0.0, "Đang render…")
-        kept = _sample(req, segs, size, job, emit, cancelled, steps)
+        kept = _sample(req, segs, size, job, emit, cancelled, steps, look)
         STATE["client"].free()  # the composite and the face swap need the GPU memory
         n = len(kept)
 
@@ -253,7 +269,7 @@ def _render(req, emit, cancelled):
                     emit("render", RENDER_SHARE + (1 - RENDER_SHARE) * i / n, None)
                 img = np.asarray(Image.open(path).convert("RGB"))
                 if compositor is not None:
-                    yield compositor.frame(img)
+                    yield compositor.frame(img, look)
                 else:
                     yield X.upscale(img)
 

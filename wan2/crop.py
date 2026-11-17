@@ -49,6 +49,10 @@ class Cancelled(Exception):
 FRONT_GAP, FRONT_SPREAD, FRONT_FILL = 40, 8, 120  # Compositor front layer: px above the table row a column's lower
 #   edge may end and still be her body on the table; px her body's columns are widened by (her edge next to a box);
 #   widest gap between them filled (something standing before her body)
+STEADY_SIGMA = 1.5  # Steady: px, the scale of the detail kept at the first segment's level
+STEADY_GAIN, STEADY_SHIFT = (0.85, 1.15), 8.0  # Steady: limits of the colour match (Lab spread gain, mean shift)
+LOOK_SHIFT, LOOK_EMA = 12.0, 0.08  # Look: max Lab shift toward the reference's colour; per-frame smoothing
+STEADY_MIN_AREA = 0.02  # Steady: her share of the frame (and the background's) below which the frame is matched whole
 OUTWARD_MARGIN, OUTWARD_RAMP = 0.05, 12.0  # hide_arms: x the shoulder width past the elbow before hiding; ramp px
 
 def _image(img):
@@ -336,6 +340,119 @@ def make_plate(ref720, matting, raw=None, background=None, table_line=None):
     return matting.plate(ref720, table_line=table_line)
 
 
+def _detail(gray, mask=None):
+    """Mean absolute high-frequency detail of a float grey image (what sharpening and noise raise), over `mask`."""
+    hf = np.abs(gray - cv2.GaussianBlur(gray, (0, 0), STEADY_SIGMA))
+    return float(hf[mask].mean() if mask is not None else hf.mean())
+
+
+def _regions(alpha, shape):
+    """(person, background) bool HxW masks from an RVM alpha (HxW or HxWx1, 0..1); without one, or when either side
+    is under STEADY_MIN_AREA of the frame, None (match the frame as a whole)."""
+    if alpha is None:
+        return None
+    person = np.asarray(alpha, np.float32).reshape(shape) > 0.5
+    return (person, ~person) if STEADY_MIN_AREA <= person.mean() <= 1 - STEADY_MIN_AREA else None
+
+
+def _stats(pixels):
+    """Lab mean and spread of Nx3 pixels."""
+    return pixels.mean(0), pixels.std(0) + 1e-3
+
+
+def _match(lab, cur, ref):
+    """`lab` moved from the `cur` (mean, spread) to the `ref` one, within STEADY_GAIN and STEADY_SHIFT."""
+    gain = np.clip(ref[1] / cur[1], *STEADY_GAIN)
+    shift = np.clip(ref[0] - cur[0], -STEADY_SHIFT, STEADY_SHIFT)
+    return (lab - cur[0]) * gain + cur[0] + shift
+
+
+class Steady:
+    """
+    Keeps the frame each segment continues from (Wan-Animate-2's continue_motion) at the first segment's look: her
+    fine detail no stronger than the anchor's, and her colour and the background's (Lab mean and spread, each on its
+    own) the anchor's, within limits. Every segment starts from the previous one's last frame, and each pass through
+    the model drew it a little crisper and shifted its colour: over a minute (24 segments, a full-body crop) the
+    detail rose 58% steadily (4.3 -> 6.8), the skin of her arms went white and her edges and a mannequin's shirt
+    beside her turned into coloured, crunchy noise from about 30s. Matched over the whole frame, the bright background
+    hid her own drift (she still darkened ~1 L a segment), hence the two regions. Her colour is the reference's when
+    `look` is given (the first segment already drew her ~4 L darker and ~5 a redder than the picture), her spread the
+    first segment's (the picture's framing differs; matching it flattened her). `anchor`: the first segment's last
+    frame (RGB uint8); `alpha`: its RVM alpha (None: the frame as a whole); `look`: the reference's Look.
+    """
+
+    def __init__(self, anchor, alpha=None, look=None):
+        lab = cv2.cvtColor(anchor, cv2.COLOR_RGB2LAB).astype(np.float32)
+        regions = _regions(alpha, lab.shape[:2])
+        self.whole = _stats(lab.reshape(-1, 3))
+        self.parts = None if regions is None else [_stats(lab[m]) for m in regions]
+        if self.parts is not None and look is not None:
+            self.parts[0] = (look.mean, self.parts[0][1])
+        self.detail = _detail(lab[..., 0], None if regions is None else regions[0])
+
+    def __call__(self, frame, alpha=None):
+        """`frame` (RGB uint8, `alpha` its RVM alpha) at the anchor's detail and colour."""
+        lab = cv2.cvtColor(frame, cv2.COLOR_RGB2LAB).astype(np.float32)
+        regions = _regions(alpha, lab.shape[:2]) if self.parts is not None else None
+        detail = _detail(lab[..., 0], None if regions is None else regions[0])
+        if detail > self.detail:  # only ever softened back, never sharpened
+            k = self.detail / detail
+            for c in range(3):
+                soft = cv2.GaussianBlur(lab[..., c], (0, 0), STEADY_SIGMA)
+                lab[..., c] = soft + (lab[..., c] - soft) * k
+        if regions is None:
+            lab = _match(lab, _stats(lab.reshape(-1, 3)), self.whole)
+        else:
+            her, rest = (_match(lab, _stats(lab[m]), ref) for m, ref in zip(regions, self.parts))
+            w = np.clip(np.asarray(alpha, np.float32).reshape(lab.shape[:2]), 0, 1)[..., None]
+            lab = her * w + rest * (1 - w)
+        return cv2.cvtColor(np.clip(lab, 0, 255).round().astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
+class Look:
+    """
+    Her colour in the reference picture (Lab mean where RVM's alpha > 0.5), and the model's frames pulled to it: the
+    difference is smoothed over frames (LOOK_EMA, so a pose showing more skin or more shirt does not flicker) and
+    limited to LOOK_SHIFT. Wan-Animate-2 drew her darker and redder than the picture from the first segment on.
+    """
+
+    def __init__(self, ref_crop, alpha):
+        lab = cv2.cvtColor(ref_crop, cv2.COLOR_RGB2LAB).astype(np.float32)
+        person = np.asarray(alpha, np.float32).reshape(lab.shape[:2]) > 0.5
+        if person.mean() < STEADY_MIN_AREA:
+            raise ValueError("no person in the reference crop")
+        self.mean, self.offset = lab[person].mean(0), None
+
+    def __call__(self, frame, alpha):
+        """`frame` (RGB uint8, `alpha` its RVM alpha) with her colour moved toward the reference's."""
+        w = np.clip(np.asarray(alpha, np.float32).reshape(frame.shape[:2]), 0, 1)
+        if (w > 0.5).mean() < STEADY_MIN_AREA:
+            return frame
+        lab = cv2.cvtColor(frame, cv2.COLOR_RGB2LAB).astype(np.float32)
+        off = np.clip(self.mean - lab[w > 0.5].mean(0), -LOOK_SHIFT, LOOK_SHIFT)
+        self.offset = off if self.offset is None else self.offset + (off - self.offset) * LOOK_EMA
+        lab += self.offset * w[..., None]
+        return cv2.cvtColor(np.clip(lab, 0, 255).round().astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
+def reference_look(matting, ref720, box, size=None):
+    """The Look of the reference's crop `box` (x0, y0, W, H out px; area-resized to `size` like write_reference), or
+    None without a person in it."""
+    matting.reset()
+    for _ in range(SETTLE):
+        _, alpha = matting(ref720)
+    matting.reset()
+    x0, y0, W, H = box
+    crop, alpha = ref720[y0 : y0 + H, x0 : x0 + W], alpha[y0 : y0 + H, x0 : x0 + W, 0]
+    if size is not None and tuple(size) != (W, H):
+        crop = cv2.resize(crop, tuple(size), interpolation=cv2.INTER_AREA)
+        alpha = cv2.resize(alpha, tuple(size), interpolation=cv2.INTER_AREA)
+    try:
+        return Look(crop, alpha)
+    except ValueError:
+        return None
+
+
 def upscale(frame):
     """A keep_background=False frame (FULL_W x FULL_H) at 720x1280, Lanczos."""
     return cv2.resize(frame, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4)
@@ -402,13 +519,16 @@ class Compositor:
         self.base, self.front, self.lower = base[self.crop], front[self.crop], lower[self.crop]
         self.close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (SOLID_CLOSE, SOLID_CLOSE))
 
-    def frame(self, crop_rgb):
-        """The model's next crop (W x H RGB uint8, frames in order: RVM is recurrent) -> the 720x1280 RGB frame."""
+    def frame(self, crop_rgb, look=None):
+        """The model's next crop (W x H RGB uint8, frames in order: RVM is recurrent) -> the 720x1280 RGB frame;
+        her colour pulled to the reference's by `look` (a Look) when given."""
         _, _, W, H = self.box
         if crop_rgb.shape[:2] != (H, W):
             raise ValueError(f"model frame {crop_rgb.shape[1]}x{crop_rgb.shape[0]} is not the crop {W}x{H}")
         _, a = self.matting(crop_rgb)
         a = a[..., 0]
+        if look is not None:
+            crop_rgb = look(crop_rgb, a)
         solid = np.clip((a - SOLID_RAMP[0]) / SOLID_RAMP[1], 0, 1)
         core = cv2.morphologyEx((a > SOLID_CORE).astype(np.uint8), cv2.MORPH_CLOSE, self.close)
         solid = np.maximum(solid, cv2.GaussianBlur(core.astype(np.float32), (0, 0), SOLID_FEATHER))

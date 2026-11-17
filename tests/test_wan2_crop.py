@@ -353,3 +353,107 @@ class FrontLayerTests(unittest.TestCase):
         front = _front(self.scene(), None)
         self.assertTrue(front[1000, 360])
         self.assertFalse(front[600, 100])
+
+
+class SteadyTests(unittest.TestCase):
+    """The continuation frame kept at the first segment's detail and colour (her and the background each on its own)."""
+
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        self.alpha = np.zeros((200, 120, 1), np.float32)
+        self.alpha[40:180, 30:90] = 1
+        self.anchor = np.full((200, 120, 3), 200, np.uint8)  # a bright wall
+        self.anchor[40:180, 30:90] = (190, 140, 120)  # her, darker skin and shirt
+        self.anchor = np.clip(self.anchor + rng.normal(0, 4, self.anchor.shape), 0, 255).astype(np.uint8)
+        self.rng = rng
+
+    def _lab(self, img, m):
+        return cv2.cvtColor(img, cv2.COLOR_RGB2LAB).astype(np.float32)[m].mean(0)
+
+    def test_anchor_unchanged(self):
+        out = X.Steady(self.anchor, self.alpha)(self.anchor, self.alpha)
+        self.assertLess(np.abs(out.astype(int) - self.anchor).mean(), 0.6)
+
+    def test_her_drift_undone_even_with_the_background_steady(self):
+        her = self.alpha[..., 0] > 0.5
+        drift = self.anchor.astype(np.float32)
+        drift[her] *= 0.96  # she darkened (~5 L), the wall did not
+        drift = drift.astype(np.uint8)
+        out = X.Steady(self.anchor, self.alpha)(drift, self.alpha)
+        want = self._lab(self.anchor, her)[0]
+        self.assertLess(abs(self._lab(out, her)[0] - want), 1.0)
+        self.assertLess(abs(self._lab(out, ~her)[0] - self._lab(self.anchor, ~her)[0]), 1.0)
+
+    def test_sharpening_softened_back_never_sharpened(self):
+        her = self.alpha[..., 0] > 0.5
+        crisp = np.clip(self.anchor + self.rng.normal(0, 10, self.anchor.shape), 0, 255).astype(np.uint8)
+        steady = X.Steady(self.anchor, self.alpha)
+        gray = lambda img: cv2.cvtColor(img, cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
+        self.assertLess(X._detail(gray(steady(crisp, self.alpha)), her), X._detail(gray(crisp), her) * 0.7)
+        soft = cv2.GaussianBlur(self.anchor, (0, 0), 2)
+        self.assertLess(np.abs(steady(soft, self.alpha).astype(int) - soft).mean(), 3.0)
+
+    def test_shift_is_limited(self):
+        dark = np.clip(self.anchor.astype(int) - 40, 0, 255).astype(np.uint8)  # far darker, the same spread
+        out = X.Steady(self.anchor, self.alpha)(dark, self.alpha)
+        whole = np.ones(out.shape[:2], bool)
+        rise = self._lab(out, whole)[0] - self._lab(dark, whole)[0]
+        self.assertGreater(rise, X.STEADY_SHIFT - 1.5)
+        self.assertLess(rise, X.STEADY_SHIFT + 1.5)
+
+    def test_tiny_or_missing_mask_matches_the_whole_frame(self):
+        self.assertIsNone(X._regions(None, (200, 120)))
+        speck = np.zeros((200, 120), np.float32)
+        speck[0, 0] = 1
+        self.assertIsNone(X._regions(speck, (200, 120)))
+        out = X.Steady(self.anchor, speck)(self.anchor, speck)
+        self.assertEqual(out.shape, self.anchor.shape)
+
+
+class LookTests(unittest.TestCase):
+    """Her colour pulled to the reference picture's: smoothed over frames, limited, only where she is."""
+
+    def setUp(self):
+        self.alpha = np.zeros((200, 120), np.float32)
+        self.alpha[40:180, 30:90] = 1
+        self.ref = np.full((200, 120, 3), 200, np.uint8)
+        self.ref[40:180, 30:90] = (200, 150, 130)
+        self.her = self.alpha > 0.5
+
+    def _L(self, img, m):
+        return cv2.cvtColor(img, cv2.COLOR_RGB2LAB).astype(np.float32)[m].mean(0)
+
+    def test_frames_move_toward_the_reference_smoothly(self):
+        look = X.Look(self.ref, self.alpha)
+        dark = self.ref.copy()
+        dark[self.her] = (180, 140, 125)  # the model's darker, redder her
+        want, start = self._L(self.ref, self.her), self._L(dark, self.her)
+        errs = []
+        for _ in range(60):
+            out = look(dark, self.alpha)
+            errs.append(np.abs(self._L(out, self.her) - want).max())
+        self.assertTrue(all(b <= a + 1e-3 for a, b in zip(errs, errs[1:])))  # no jumps back
+        self.assertLess(errs[-1], 1.0)
+        self.assertLess(np.abs(out.astype(int) - dark)[~self.her].max(), 1)  # the background untouched
+        self.assertGreater(np.abs(start - want).max(), 5)
+
+    def test_shift_limited(self):
+        look = X.Look(self.ref, self.alpha)
+        black = self.ref.copy()
+        black[self.her] = 20
+        out = look(black, self.alpha)
+        self.assertLessEqual(self._L(out, self.her)[0] - self._L(black, self.her)[0], X.LOOK_SHIFT + 1)
+
+    def test_no_person_left_alone(self):
+        look = X.Look(self.ref, self.alpha)
+        frame = self.ref.copy()
+        self.assertIs(look(frame, np.zeros_like(self.alpha)), frame)
+        with self.assertRaises(ValueError):
+            X.Look(self.ref, np.zeros_like(self.alpha))
+
+    def test_steady_holds_her_at_the_reference_colour(self):
+        look = X.Look(self.ref, self.alpha)
+        anchor = self.ref.copy()
+        anchor[self.her] = (192, 145, 127)  # within STEADY_SHIFT of the picture
+        out = X.Steady(anchor, self.alpha, look)(anchor, self.alpha)
+        self.assertLess(np.abs(self._L(out, self.her) - look.mean).max(), 1.5)
