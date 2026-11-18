@@ -114,7 +114,7 @@ class PrepareWan2Tests(_TempDb):
         with patch.object(ab.gdrive, "drive_enabled", return_value=True), \
                 patch.object(ab, "_result_folder_id", return_value="FOLDER"), \
                 patch.object(ab.gdrive, "trash_folder_contents", return_value=["old.mp4"]) as trash:
-            batch_id, folder_name = ab._prepare_and_submit_wan2(55, folder, {"engine": "wan2", "table_line": 80})
+            batch_id, folder_name, _errors = ab._prepare_and_submit_wan2(55, folder, {"engine": "wan2", "table_line": 80})
         trash.assert_called_once_with("FOLDER")
         self.assertEqual(folder_name, "wan2__job55")
         row = db.get_job(int(batch_id.removeprefix("wan2:")))
@@ -198,32 +198,38 @@ class FinishWan2Tests(_TempDb):
         self.assertIn("hết dung lượng", args[2])
         self.assertEqual(status, "abandoned")
 
-    def test_upload_error_is_retried_then_completes(self):
-        self.set_row(status="done", output_path="/r/v.mp4", drive_error="timed out")
-        clock = iter(range(0, 100000, 100))  # each loop turn: +100s, past every retry delay
+    def test_waits_while_video_is_queued_for_drive_then_completes(self):
+        self.set_row(status="done", output_path="/r/v.mp4", drive_pending=1)
+        turns = {"n": 0}
 
-        def reupload(row):
-            db.set_drive_result(self.job_id, link="https://drive.google.com/file/d/NEW/view")
+        def worker_uploads(_seconds):
+            turns["n"] += 1
+            if turns["n"] == 3:  # hàng chờ của queue_worker tới lượt video này
+                db.drive_upload_succeeded(self.job_id, "https://drive.google.com/file/d/NEW/view", 1)
 
-        with patch.object(ab.time, "monotonic", side_effect=lambda: next(clock)), \
-                patch.object(ab, "_retry_wan2_upload", side_effect=reupload) as retry, \
+        with patch.object(ab.time, "sleep", side_effect=worker_uploads), \
                 patch.object(ab, "_result_folder_id", return_value="F"), \
                 patch.object(ab.gdrive, "trash_folder_contents", return_value=[]):
             status = self.run_finish()
-        retry.assert_called_once()
+        self.assertEqual(turns["n"], 3)
         self.assertEqual(self.calls[0][0], "complete")
         self.assertEqual(status, "reported")
 
-    def test_upload_still_failing_after_all_retries_fails_retryable(self):
-        self.set_row(status="done", output_path="/r/v.mp4", drive_error="timed out")
-        clock = iter(range(0, 100000, 100))
-        with patch.object(ab.time, "monotonic", side_effect=lambda: next(clock)), \
-                patch.object(ab, "_retry_wan2_upload", side_effect=RuntimeError("still down")) as retry:
-            status = self.run_finish()
-        self.assertEqual(retry.call_count, len(ab._WAN2_UPLOAD_RETRY_DELAYS))
+    def test_failed_upload_round_fails_retryable_and_leaves_drive_queue(self):
+        # Worker đã thử 1 + 3 lần và hẹn 5 tiếng sau. akali giao máy khác -> phải rút
+        # video khỏi hàng chờ, không thì folder có 2 video và akali trừ point 2 lần.
+        self.set_row(status="done", output_path="/r/v.mp4", drive_pending=1,
+                     drive_error="timed out", drive_next_at="2999-01-01 00:00:00")
+        status = self.run_finish()
         (name, args, kwargs), = self.calls
         self.assertEqual((name, kwargs["retryable"]), ("fail", True))
+        self.assertFalse(db.is_drive_pending(self.job_id))
         self.assertEqual(status, "abandoned")
+
+    def test_done_without_drive_queue_fails_instead_of_waiting_forever(self):
+        self.set_row(status="done", output_path="/r/v.mp4", drive_pending=0)
+        self.run_finish()
+        self.assertEqual(self.calls[0][0], "fail")
 
     def test_cancelled_on_render_machine_reports_cancel(self):
         self.set_row(status="cancelled")
@@ -234,6 +240,22 @@ class FinishWan2Tests(_TempDb):
         with patch.object(ab, "heartbeat", return_value="canceled"):
             self.run_finish()
         self.assertEqual([c[0] for c in self.calls], ["abandon"])
+
+    def test_lease_lost_stops_render_so_folder_keeps_one_video(self):
+        # akali giao job cho máy khác: render của máy này phải dừng, không thì folder
+        # wan2__job9 có 2 video (§4.4).
+        self.set_row(status="rendering", drive_folder="wan2__job9")
+        with patch.object(ab, "heartbeat", return_value="lease_lost"):
+            status = self.run_finish()
+        self.assertEqual(status, "abandoned")
+        self.assertTrue(db.is_cancel_requested(self.job_id))
+        self.assertEqual(self.calls, [])  # không /complete, không /fail
+
+    def test_lease_lost_after_render_pulls_video_from_drive_queue(self):
+        self.set_row(status="done", output_path="/r/v.mp4", drive_folder="wan2__job9", drive_pending=1)
+        with patch.object(ab, "heartbeat", return_value="lease_lost"):
+            self.run_finish()
+        self.assertFalse(db.is_drive_pending(self.job_id))
 
     def test_progress_follows_the_render_job(self):
         self.set_row(status="rendering", progress=0.5)

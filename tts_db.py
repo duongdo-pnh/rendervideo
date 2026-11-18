@@ -152,11 +152,15 @@ def latest_batch():
 
 
 def results_for_batch(batch_id):
-    """Map excel_row -> {tts_status, render_status, output_path, name} (join sang jobs render)."""
+    """Map excel_row -> {tts_status, render_status, output_path, name, ...} (join sang jobs render).
+
+    tts_error / render_error / drive_link / drive_error: để akali_bridge dựng `report`
+    lý do từng dòng hỏng khi báo /complete (docs/doi-chieu-drive.md mục 4.2)."""
     with _connect() as con:
         rows = con.execute(
-            """SELECT t.excel_row, t.status AS tts_status, t.render_job_id,
-                      j.status AS render_status, j.output_path, j.name
+            """SELECT t.excel_row, t.status AS tts_status, t.render_job_id, t.last_error AS tts_error,
+                      j.status AS render_status, j.output_path, j.name,
+                      j.error AS render_error, j.drive_link, j.drive_error
                  FROM tts_jobs t LEFT JOIN jobs j ON t.render_job_id = j.id
                 WHERE t.batch_id = ?""",
             (batch_id,),

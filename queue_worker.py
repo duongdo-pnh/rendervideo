@@ -65,6 +65,12 @@ RENDER_IDLE_TIMEOUT = 20 * 60  # no new log output this long means the renderer 
 RENDER_POLL_SECONDS = 5
 MUSETALK_BATCH_COLLECT_SECONDS = 10
 MUSETALK_BATCH_POLL_SECONDS = 0.5
+# Hàng chờ Drive: đẩy lần lượt, video render xong trước lên trước. Hỏng thì thử lại
+# 3 lần (chờ giữa các lần theo DRIVE_RETRY_DELAYS); vẫn hỏng thì hẹn 5 tiếng sau rồi
+# lại cả đợt như thế, cho tới khi lên được hoặc file bị dọn (RENDER_RETENTION_DAYS).
+DRIVE_RETRY_DELAYS = (10, 30, 60)
+DRIVE_RETRY_LATER_SECONDS = 5 * 3600
+DRIVE_POLL_SECONDS = 5
 
 
 RENDER_EXIT_REJECTED = 3  # render_job.EXIT_REJECTED: the job's input is bad, do not retry
@@ -567,51 +573,89 @@ def _finish_job(job, out_path):
     if dst.exists():
         dst = DOWNLOADS_DIR / f"{_safe_name(job['name'])}_{job_id}.mp4"
     shutil.copy(out_path, dst)
-    db.mark_done(job_id, str(dst))
+    db.mark_done(job_id, str(dst), drive_subfolder=_drive_subfolder(job))
     _log(f"job #{job_id} DONE -> {dst}")
-    _start_drive_upload(job_id, dst, job.get("drive_folder"))
+    _DRIVE_WAKE.set()
 
 
 # ---------------------------------------------------------------- Google Drive
+#
+# Một thread duy nhất (drive_upload_loop) đẩy LẦN LƯỢT từng video theo thứ tự render
+# xong. Hàng chờ nằm trong DB (cột drive_pending/drive_next_at) nên tắt/bật worker
+# giữa chừng không mất video nào, và lịch "thử lại sau 5 tiếng" vẫn giữ nguyên.
+# Upload chạy ngoài vòng render — mạng chậm không giữ GPU chờ job kế tiếp.
 
-def _start_drive_upload(job_id, path, subfolder=None):
-    """Đẩy video lên Drive ở thread nền — mạng chậm không được giữ GPU chờ job kế tiếp.
+_DRIVE_WAKE = threading.Event()
 
-    Tên file trên Drive được chuẩn hóa ASCII; mọi khoảng trắng/dấu câu/ký tự đặc
-    biệt được gộp thành một dấu gạch dưới. Tên file local không bị thay đổi.
-    Thư mục con trong folder Drive chính (tự tạo nếu chưa có):
-      - job import Excel: tên file Excel (cột drive_folder);
-      - job render tay (không có drive_folder): gom theo ngày render 'dd-mm-yyyy'
-        — không thả thẳng vào folder gốc cho đỡ loạn.
-    Upload hỏng chỉ ghi drive_error vào DB (job vẫn done, file vẫn nằm ở downloads/);
-    upload lại tay: python google_drive_upload.py <file> [--subfolder "<tên>"]. Thread là
-    daemon nên tắt worker giữa chừng thì upload dở bị bỏ — chấp nhận, vì file gốc không mất.
-    """
+
+def _drive_subfolder(job):
+    """Tên thư mục con trên Drive, hoặc None nếu máy không bật Drive (video không vào
+    hàng chờ). Job import Excel: tên file Excel (drive_folder); job render tay: ngày
+    render 'dd-mm-yyyy' — chốt ngay lúc xong, đẩy lại sau 5 tiếng qua nửa đêm vẫn
+    vào đúng thư mục ngày render."""
     if gdrive is None:
-        _log(f"job #{job_id} skip Drive upload (google libs missing: {_GDRIVE_IMPORT_ERROR})")
-        return
+        _log(f"skip Drive upload (google libs missing: {_GDRIVE_IMPORT_ERROR})")
+        return None
     if not gdrive.drive_enabled():
+        return None
+    return job.get("drive_folder") or datetime.now().strftime("%d-%m-%Y")
+
+
+def _sleep_while(is_running, seconds):
+    deadline = time.monotonic() + seconds
+    while is_running() and time.monotonic() < deadline:
+        time.sleep(min(1.0, deadline - time.monotonic()))
+    return is_running()
+
+
+def _upload_one(job, is_running):
+    """Một đợt: 1 lần đẩy + tối đa len(DRIVE_RETRY_DELAYS) lần thử lại. Hỏng cả đợt thì
+    hẹn DRIVE_RETRY_LATER_SECONDS sau. Worker tắt giữa đợt thì để nguyên drive_pending,
+    lần chạy sau đẩy tiếp."""
+    job_id, path, subfolder = job["id"], job.get("output_path"), job.get("drive_folder")
+    if not path or not Path(path).is_file():
+        db.drive_upload_give_up(job_id, f"không còn file video để đẩy lên Drive: {path}")
+        _log(f"job #{job_id} Drive upload bỏ hẳn: file không còn ({path})")
         return
-    if not subfolder:
-        subfolder = datetime.now().strftime("%d-%m-%Y")
-    threading.Thread(
-        target=_drive_upload,
-        args=(job_id, path, subfolder),
-        daemon=True,
-    ).start()
-
-
-def _drive_upload(job_id, path, subfolder=None):
-    try:
-        info = gdrive.upload_file(
-            path, name=_drive_safe_name(path), subfolder=subfolder
-        )
-        db.set_drive_result(job_id, link=info.get("webViewLink"))
-        where = f" [{subfolder}]" if subfolder else ""
+    where = f" [{subfolder}]" if subfolder else ""
+    last_error, attempts = None, 0
+    for delay in (0, *DRIVE_RETRY_DELAYS):
+        if delay:
+            _log(f"job #{job_id} Drive upload thử lại {attempts}/{len(DRIVE_RETRY_DELAYS)} sau {delay}s")
+            if not _sleep_while(is_running, delay):
+                return
+            if not db.is_drive_pending(job_id):  # batch bị huỷ trong lúc chờ
+                _log(f"job #{job_id} Drive upload đã bị rút khỏi hàng chờ — bỏ")
+                return
+        attempts += 1
+        try:
+            if gdrive is None or not gdrive.drive_enabled():
+                raise RuntimeError("máy chưa bật upload Google Drive")
+            info = gdrive.upload_file(path, name=_drive_safe_name(path), subfolder=subfolder)
+        except Exception as e:
+            last_error = e
+            _log(f"job #{job_id} Drive upload FAILED (lần {attempts}){where}: {e}")
+            continue
+        db.drive_upload_succeeded(job_id, info.get("webViewLink"), attempts)
         _log(f"job #{job_id} Drive upload OK{where} -> {info.get('webViewLink')}")
-    except Exception as e:
-        db.set_drive_result(job_id, error=e)
-        _log(f"job #{job_id} Drive upload FAILED: {e}")
+        return
+    db.drive_upload_round_failed(job_id, last_error, attempts, DRIVE_RETRY_LATER_SECONDS)
+    _log(f"job #{job_id} Drive upload hỏng {attempts} lần liền — hẹn đẩy lại sau "
+         f"{DRIVE_RETRY_LATER_SECONDS // 3600} tiếng")
+
+
+def drive_upload_loop(is_running):
+    while is_running():
+        try:
+            job = db.next_drive_upload()
+            if job is None:
+                _DRIVE_WAKE.wait(DRIVE_POLL_SECONDS)
+                _DRIVE_WAKE.clear()
+                continue
+            _upload_one(job, is_running)
+        except Exception as e:  # never let the upload thread die
+            _log(f"drive upload loop error (continuing): {e}")
+            _sleep_while(is_running, DRIVE_POLL_SECONDS)
 
 
 def _tail(path, n=15):
@@ -694,6 +738,9 @@ def main():
     # in .env (see dashboard_reporter.py), so this is always safe to start.
     threading.Thread(
         target=dashboard_reporter.run_forever, args=(lambda: _RUNNING,), daemon=True
+    ).start()
+    threading.Thread(
+        target=drive_upload_loop, args=(lambda: _RUNNING,), daemon=True, name="drive-upload"
     ).start()
 
     last_backup = time.time()

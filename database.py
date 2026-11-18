@@ -55,6 +55,10 @@ _CONFIG_COLUMNS = {
     "drive_link":     "TEXT",
     "drive_error":    "TEXT",
     "drive_folder":   "TEXT",   # tên thư mục con trong folder Drive chính (job từ Excel = tên file Excel); NULL = lên thẳng folder chính
+    # Hàng chờ đẩy Drive (queue_worker.drive_upload_loop): đẩy LẦN LƯỢT theo finished_at.
+    "drive_pending":  "INTEGER NOT NULL DEFAULT 0",  # 1 = còn phải đẩy (kể cả đang chờ thử lại sau 5 tiếng)
+    "drive_next_at":  "TEXT",     # NULL = đẩy ngay khi tới lượt; có giá trị = chưa tới giờ thử lại
+    "drive_attempts": "INTEGER NOT NULL DEFAULT 0",  # tổng số lần đã thử đẩy (mọi đợt)
     # (không có drive_name: file trên Drive luôn giữ đúng tên file đã lưu ở máy)
     "priority":       "INTEGER NOT NULL DEFAULT 0",  # lớn hơn = chạy trước
     # Backend (FastAPI) và worker (queue_worker.py) là 2 tiến trình khác nhau — backend
@@ -154,6 +158,10 @@ def init_db():
         # Speeds up claim_next_job: trạng thái + ưu tiên giảm dần + thứ tự tạo.
         con.execute(
             "CREATE INDEX IF NOT EXISTS idx_jobs_status_priority_created ON jobs(status, priority DESC, created_at, id)"
+        )
+        # next_drive_upload() quét mỗi vài giây.
+        con.execute(
+            "CREATE INDEX IF NOT EXISTS idx_jobs_drive_pending ON jobs(drive_pending, finished_at, id)"
         )
 
 
@@ -318,13 +326,107 @@ def claim_matching_jobs(anchor, limit=2):
         con.close()
 
 
-def mark_done(job_id, output_path):
+def mark_done(job_id, output_path, drive_subfolder=None):
+    """drive_subfolder khác None = đưa video vào hàng chờ Drive NGAY TRONG CÙNG lệnh
+    UPDATE: không có khoảnh khắc nào job 'done' mà chưa 'drive_pending', nên
+    akali_bridge không bao giờ tưởng nhầm là video không cần lên Drive."""
     with _connect() as con:
+        if drive_subfolder is None:
+            con.execute(
+                "UPDATE jobs SET status='done', output_path=?, error=NULL, progress=1, "
+                "finished_at=datetime('now','localtime') WHERE id=?",
+                (str(output_path), job_id),
+            )
+            return
         con.execute(
             "UPDATE jobs SET status='done', output_path=?, error=NULL, progress=1, "
-            "finished_at=datetime('now','localtime') WHERE id=?",
-            (str(output_path), job_id),
+            "finished_at=datetime('now','localtime'), "
+            "drive_folder=COALESCE(drive_folder, ?), drive_pending=1, drive_next_at=NULL, "
+            "drive_attempts=0, drive_link=NULL, drive_error=NULL WHERE id=?",
+            (str(output_path), str(drive_subfolder), job_id),
         )
+
+
+# ---------------------------------------------------------------- hàng chờ đẩy Drive
+
+def next_drive_upload():
+    """Video kế tiếp cần đẩy: render xong TRƯỚC thì đẩy TRƯỚC (finished_at, id).
+    Video đang chờ thử lại sau 5 tiếng bị bỏ qua cho tới giờ hẹn, không chặn các
+    video khác phía sau."""
+    with _connect() as con:
+        row = con.execute(
+            "SELECT * FROM jobs WHERE drive_pending=1 AND status='done' "
+            "AND (drive_next_at IS NULL OR drive_next_at <= datetime('now','localtime')) "
+            "ORDER BY finished_at, id LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def is_drive_pending(job_id):
+    with _connect() as con:
+        row = con.execute("SELECT drive_pending FROM jobs WHERE id=?", (job_id,)).fetchone()
+        return bool(row and row["drive_pending"])
+
+
+def drive_upload_succeeded(job_id, link, attempts):
+    with _connect() as con:
+        con.execute(
+            "UPDATE jobs SET drive_link=?, drive_error=NULL, drive_pending=0, drive_next_at=NULL, "
+            "drive_attempts=drive_attempts+? WHERE id=?",
+            (link, int(attempts), job_id),
+        )
+
+
+def drive_upload_round_failed(job_id, error, attempts, retry_after_seconds):
+    """Hết một đợt (1 lần + 3 lần thử lại) vẫn hỏng: ghi lỗi, hẹn đợt sau.
+    `drive_pending=1` trong WHERE: nếu vừa bị huỷ giữa đợt (batch akali bị huỷ) thì
+    không được bật lại."""
+    with _connect() as con:
+        con.execute(
+            "UPDATE jobs SET drive_error=?, drive_attempts=drive_attempts+?, "
+            "drive_next_at=datetime('now','localtime',?) WHERE id=? AND drive_pending=1",
+            (str(error)[:2000], int(attempts), f"+{int(retry_after_seconds)} seconds", job_id),
+        )
+
+
+def drive_upload_give_up(job_id, error):
+    """Bỏ hẳn, không thử lại nữa (vd file video đã bị dọn khỏi ổ đĩa)."""
+    with _connect() as con:
+        con.execute(
+            "UPDATE jobs SET drive_error=?, drive_pending=0, drive_next_at=NULL WHERE id=?",
+            (str(error)[:2000], job_id),
+        )
+
+
+def requeue_drive_upload(job_ids):
+    """Đưa lại các video CHƯA lên Drive vào hàng chờ, đẩy ngay (bỏ giờ hẹn 5 tiếng) —
+    akali yêu cầu đồng bộ lại (docs/doi-chieu-drive.md mục 5). Đi qua đúng hàng chờ
+    của queue_worker chứ không tự upload, để không bao giờ có 2 nơi cùng đẩy 1 video
+    (ra video trùng). Bỏ qua video đã có drive_link. Trả số dòng đã đưa vào."""
+    ids = [int(i) for i in job_ids]
+    if not ids:
+        return 0
+    marks = ",".join("?" * len(ids))
+    with _connect() as con:
+        return con.execute(
+            f"UPDATE jobs SET drive_pending=1, drive_next_at=NULL, drive_error=NULL "
+            f"WHERE id IN ({marks}) AND status='done' AND drive_link IS NULL",
+            ids,
+        ).rowcount
+
+
+def cancel_drive_upload(job_id=None, drive_folder=None):
+    """Rút video khỏi hàng chờ Drive (theo id, hoặc cả batch theo drive_folder) —
+    batch akali bị huỷ thì không được đẩy thêm video nào lên Drive (mục 4.1).
+    Không dừng được lượt upload ĐANG chạy dở. Trả số dòng đã rút."""
+    if job_id is None and drive_folder is None:
+        raise ValueError("cần job_id hoặc drive_folder")
+    col, val = ("id", job_id) if job_id is not None else ("drive_folder", str(drive_folder))
+    with _connect() as con:
+        return con.execute(
+            f"UPDATE jobs SET drive_pending=0, drive_next_at=NULL WHERE {col}=? AND drive_pending=1",
+            (val,),
+        ).rowcount
 
 
 def mark_failed(job_id, error):

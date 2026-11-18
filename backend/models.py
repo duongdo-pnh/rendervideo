@@ -32,6 +32,8 @@ class JobOut(BaseModel):
     drive_link: Optional[str] = None
     drive_error: Optional[str] = None
     drive_folder: Optional[str] = None
+    drive_pending: bool = False
+    drive_next_at: Optional[str] = None
     batch_id: Optional[str] = None
     excel_file: Optional[str] = None
     progress: Optional[float] = None
@@ -67,6 +69,7 @@ class JobOut(BaseModel):
             started_at=row["started_at"], finished_at=row["finished_at"],
             drive_link=row["drive_link"], drive_error=row["drive_error"],
             drive_folder=row["drive_folder"],
+            drive_pending=bool(row.get("drive_pending")), drive_next_at=row.get("drive_next_at"),
             batch_id=(batch or {}).get("batch_id"), excel_file=(batch or {}).get("excel_file"),
         )
 

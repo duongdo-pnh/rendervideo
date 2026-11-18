@@ -33,6 +33,10 @@ export interface JobOut {
   excel_file?: string | null
   drive_error?: string | null
   drive_folder?: string | null
+  /** còn trong hàng chờ Drive (kể cả đang chờ thử lại) */
+  drive_pending?: boolean
+  /** giờ hẹn đẩy lại sau khi cả đợt hỏng */
+  drive_next_at?: string | null
   /** 0..1 while rendering (engine 'wan2' = Wan-Animate-2 only for now) */
   progress?: number | null
   // engine === 'wan2' only

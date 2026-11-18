@@ -22,11 +22,19 @@ class RowFinishedTests(unittest.TestCase):
     def test_render_done_without_drive_result_still_waiting(self):
         # mark_done() chạy trước _start_drive_upload() (thread nền) — render_status
         # có thể là 'done' trong khi drive_link/drive_error vẫn còn None một lúc.
-        self.assertFalse(ab._row_finished("done", "done", {"drive_link": None, "drive_error": None}))
+        self.assertFalse(ab._row_finished("done", "done",
+                                          {"drive_link": None, "drive_error": None, "drive_pending": 1}))
 
     def test_render_done_with_drive_link_or_error_is_finished(self):
         self.assertTrue(ab._row_finished("done", "done", {"drive_link": "x", "drive_error": None}))
-        self.assertTrue(ab._row_finished("done", "done", {"drive_link": None, "drive_error": "boom"}))
+        # drive_error = cả đợt đẩy hỏng, worker hẹn 5 tiếng sau — không giữ lease chờ.
+        self.assertTrue(ab._row_finished("done", "done",
+                                         {"drive_link": None, "drive_error": "boom", "drive_pending": 1}))
+
+    def test_render_done_not_queued_for_drive_is_finished(self):
+        # Máy không bật Drive lúc job xong -> video không bao giờ lên, đừng đợi mãi.
+        self.assertTrue(ab._row_finished("done", "done",
+                                         {"drive_link": None, "drive_error": None, "drive_pending": 0}))
 
     def test_still_in_progress_is_not_finished(self):
         self.assertFalse(ab._row_finished("pending", None, None))
@@ -181,6 +189,86 @@ class BatchCancelFlagTests(unittest.TestCase):
         self.assertTrue(ab._batch_cancel_requested(80))
         ab._set_batch_output_url(80, "https://d/folders/F")
         self.assertEqual(ab._batch_output_url(80), "https://d/folders/F")
+
+
+def _http_409(reason):
+    import requests
+
+    resp = Mock(status_code=409)
+    resp.json.return_value = {"error": "x", "reason": reason}
+    return requests.HTTPError(response=resp)
+
+
+class ConflictOnReportTests(unittest.TestCase):
+    """409 ở /complete, /fail, /cancel (docs/RENDER_SERVER_INTEGRATION.md mục 3.2-3.5)
+    phải được xử ngay theo reason, không để batch kẹt 'running' rồi raise."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        patcher = patch.object(db, "DB_PATH", Path(self._tmp.name) / "jobs.db")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        db.init_db()
+        ab._init_batches_table()
+        ab._save_batch(80, "tok", "batch-80", "FAQ__job80")
+
+    def test_endpoints_return_reason_on_409_and_raise_on_other_errors(self):
+        import requests
+
+        with patch.object(ab, "_post", side_effect=_http_409("canceled")):
+            self.assertEqual(ab.complete(80, "tok", "u"), "canceled")
+            self.assertEqual(ab.fail(80, "tok", "e", True), "canceled")
+            self.assertEqual(ab.cancel(80, "tok", "r"), "canceled")
+        boom = requests.HTTPError(response=Mock(status_code=500))
+        with patch.object(ab, "_post", side_effect=boom), self.assertRaises(requests.HTTPError):
+            ab.complete(80, "tok", "u")
+
+    def test_complete_409_canceled_runs_full_abandon(self):
+        with patch.object(ab, "complete", return_value="canceled"), \
+                patch.object(ab, "_abandon_batch") as abandon:
+            ab._report_complete(80, "tok", "batch-80", "FAQ__job80", "u")
+        abandon.assert_called_once()
+        self.assertEqual(abandon.call_args.args[:3], (80, "batch-80", "FAQ__job80"))
+
+    def test_complete_409_lease_lost_only_marks_abandoned(self):
+        with patch.object(ab, "complete", return_value="lease_lost"), \
+                patch.object(ab, "_abandon_batch") as abandon:
+            ab._report_complete(80, "tok", "batch-80", "FAQ__job80", "u")
+        abandon.assert_not_called()
+        self.assertEqual(ab._get_batch(80)["status"], "abandoned")
+
+    def test_complete_ok_marks_reported(self):
+        with patch.object(ab, "complete", return_value=None):
+            ab._report_complete(80, "tok", "batch-80", "FAQ__job80", "u")
+        self.assertEqual(ab._get_batch(80)["status"], "reported")
+
+
+class ReclaimAndBusyTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        patcher = patch.object(db, "DB_PATH", Path(self._tmp.name) / "jobs.db")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        db.init_db()
+        ab._init_batches_table()
+
+    def test_reclaimed_running_batch_stores_new_claim_token(self):
+        # Lease cũ hết hạn, akali giao lại cùng job cho máy này với token mới. Không
+        # lưu token mới thì restart xong heartbeat bằng token cũ -> 409 oan.
+        ab._save_batch(80, "tok-cu", "batch-80", "FAQ__job80")
+        with patch.object(ab, "_finish_batch") as finish:
+            ab._handle_job({"id": 80, "claim_token": "tok-moi", "params": {}})
+        self.assertEqual(ab._get_batch(80)["claim_token"], "tok-moi")
+        self.assertEqual(finish.call_args.args[1], "tok-moi")
+
+    def test_has_running_batches_ignores_finished_ones(self):
+        self.assertFalse(ab._has_running_batches())
+        ab._save_batch(80, "tok", "batch-80", "FAQ__job80")
+        self.assertTrue(ab._has_running_batches())
+        ab._mark_batch(80, "reported")
+        self.assertFalse(ab._has_running_batches())
 
 
 class HeartbeatPayloadTests(unittest.TestCase):

@@ -363,7 +363,16 @@ export function QueueStatusTab() {
                             <Cloud className="h-4 w-4" />
                           </a>
                         ) : (
-                          <span className="text-slate-300 dark:text-slate-700" title={job.drive_error ?? ''}>
+                          <span
+                            className={job.drive_pending ? 'text-amber-500' : 'text-slate-300 dark:text-slate-700'}
+                            title={
+                              job.drive_pending
+                                ? job.drive_next_at
+                                  ? `Đẩy Drive lỗi, sẽ thử lại lúc ${job.drive_next_at}: ${job.drive_error ?? ''}`
+                                  : 'Đang chờ đẩy lên Drive'
+                                : job.drive_error ?? ''
+                            }
+                          >
                             <CloudOff className="h-4 w-4" />
                           </span>
                         )}

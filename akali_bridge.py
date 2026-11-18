@@ -13,6 +13,7 @@ queue_worker.py (chạy riêng, 24/7) mới là thứ thật sự lấy job ra r
 Run with: conda activate latentsync && python akali_bridge.py
 """
 import fcntl
+import json
 import os
 import shutil
 import signal
@@ -54,7 +55,6 @@ _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 # ComfyUI, khoá engine giữ tên cũ) — doc_api/AKALI_WAN2.md.
 WAN2_ENGINE = "wan2"
 _WAN2_BATCH_PREFIX = "wan2:"  # akali_batches.batch_id = "wan2:<render job id>"
-_WAN2_UPLOAD_RETRY_DELAYS = (60, 180, 600)  # giây chờ trước mỗi lần thử upload lại (§5.4)
 _WAN2_UPLOADING_PROGRESS = 97  # render xong, đang đẩy lên Drive
 
 _RUNNING = True
@@ -247,20 +247,12 @@ def _conflict_reason(e):
         return "unknown"
 
 
-def heartbeat(job_id, claim_token, progress, output_url=None):
-    """None nếu còn giữ lease. Khác None = 409, trả luôn `reason` để caller xử đúng
-    nhánh: 'canceled' phải dọn hàng chờ nội bộ (mục 4.1), 'lease_lost'/'not_found'
-    thì chỉ cần buông. 409 KHÔNG phải lỗi tạm thời — heartbeat lại vẫn 409 mãi.
-
-    output_url (tuỳ chọn): link thư mục Drive của batch, gửi sớm để dashboard hiện
-    nút "Mở" khi job còn đang chạy (docs/early-output-url.md). Không đổi status."""
-    # Backend không kẹp giá trị (mục 11) — kẹp ở đây để dashboard không vẽ
-    # thanh tiến độ quá 100%.
-    payload = {"claim_token": claim_token, "progress": max(0, min(100, int(progress)))}
-    if output_url:
-        payload["output_url"] = output_url
+def _post_or_conflict(path, payload):
+    """None nếu thành công, `reason` nếu 409. 4 endpoint /heartbeat, /complete,
+    /fail, /cancel trả cùng dạng body 409 (docs/RENDER_SERVER_INTEGRATION.md
+    mục 3.2). 409 KHÔNG phải lỗi tạm thời — gọi lại vẫn 409 mãi. Lỗi khác vẫn raise."""
     try:
-        _post(f"/api/worker/jobs/{job_id}/heartbeat", payload)
+        _post(path, payload)
         return None
     except requests.HTTPError as e:
         reason = _conflict_reason(e)
@@ -269,12 +261,30 @@ def heartbeat(job_id, claim_token, progress, output_url=None):
         raise
 
 
+def heartbeat(job_id, claim_token, progress, output_url=None):
+    """None nếu còn giữ lease. Khác None = 409, trả luôn `reason` để caller xử đúng
+    nhánh: 'canceled' phải dọn hàng chờ nội bộ (mục 4.1), 'lease_lost'/'not_found'
+    thì chỉ cần buông.
+
+    output_url (tuỳ chọn): link thư mục Drive của batch, gửi sớm để dashboard hiện
+    nút "Mở" khi job còn đang chạy (docs/early-output-url.md). Không đổi status."""
+    # Backend không kẹp giá trị (mục 11) — kẹp ở đây để dashboard không vẽ
+    # thanh tiến độ quá 100%.
+    payload = {"claim_token": claim_token, "progress": max(0, min(100, int(progress)))}
+    if output_url:
+        payload["output_url"] = output_url
+    return _post_or_conflict(f"/api/worker/jobs/{job_id}/heartbeat", payload)
+
+
 def cancel(job_id, claim_token, reason):
     """Báo job bị huỷ Ở PHÍA MÁY RENDER (mục 3.5). KHÔNG dùng /fail cho việc này:
     /fail làm job hiện ra là Lỗi và VẪN được giao lại cho máy khác theo
-    max_attempts — tức lệnh huỷ của người dùng bị lật ngược."""
-    _post(f"/api/worker/jobs/{job_id}/cancel",
-          {"claim_token": claim_token, "reason": str(reason)[:500]})
+    max_attempts — tức lệnh huỷ của người dùng bị lật ngược.
+
+    Trả reason nếu 409. 'canceled' = dashboard vừa huỷ trước — hai bên cùng muốn
+    một thứ, không phải lỗi."""
+    return _post_or_conflict(f"/api/worker/jobs/{job_id}/cancel",
+                             {"claim_token": claim_token, "reason": str(reason)[:500]})
 
 
 def list_my_jobs():
@@ -286,14 +296,22 @@ def list_my_jobs():
     return (r.json() or {}).get("jobs", [])
 
 
-def complete(job_id, claim_token, output_url):
-    _post(f"/api/worker/jobs/{job_id}/complete",
-          {"claim_token": claim_token, "output_url": output_url})
+def complete(job_id, claim_token, output_url, report=None):
+    """Trả reason nếu 409. Job đã bị huỷ thì akali trả 409 reason=canceled và KHÔNG
+    ghi nhận kết quả (mục 3.3) — caller phải dọn như nhánh H, không thử lại.
+
+    report (tuỳ chọn): kết quả từng dòng, docs/doi-chieu-drive.md mục 4.1."""
+    payload = {"claim_token": claim_token, "output_url": output_url}
+    if report is not None:
+        payload["report"] = report
+    return _post_or_conflict(f"/api/worker/jobs/{job_id}/complete", payload)
 
 
 def fail(job_id, claim_token, error, retryable):
-    _post(f"/api/worker/jobs/{job_id}/fail",
-          {"claim_token": claim_token, "error": str(error)[:2000], "retryable": bool(retryable)})
+    """Trả reason nếu 409 — job không còn của máy này, không có gì để báo nữa."""
+    return _post_or_conflict(
+        f"/api/worker/jobs/{job_id}/fail",
+        {"claim_token": claim_token, "error": str(error)[:2000], "retryable": bool(retryable)})
 
 
 # ---------------------------------------------------------------- idempotency (mục 6)
@@ -332,6 +350,11 @@ def _init_batches_table():
         # lại giữa chừng không phải gọi Drive API dựng lại link.
         if "output_url" not in existing:
             con.execute("ALTER TABLE akali_batches ADD COLUMN output_url TEXT")
+        # Dòng Excel bị process_excel() loại ở bước 7 (JSON list {"row","error"}): phải giữ
+        # tới bước 13 để gửi trong `report` (docs/doi-chieu-drive.md mục 4.2) — kể cả khi
+        # bridge khởi động lại giữa chừng.
+        if "excel_errors" not in existing:
+            con.execute("ALTER TABLE akali_batches ADD COLUMN excel_errors TEXT")
 
 
 def request_batch_cancel(akali_job_id=None):
@@ -374,24 +397,36 @@ def _get_batch(akali_job_id):
         return dict(row) if row else None
 
 
-def _save_batch(akali_job_id, claim_token, batch_id, excel_stem):
+def _save_batch(akali_job_id, claim_token, batch_id, excel_stem, excel_errors=None):
     """upsert, không phải INSERT thuần: akali có thể giao LẠI cùng akali_job_id sau
     khi lần trước đã 'reported'/'abandoned' (mục 7.4 — akali retry cả batch), lúc đó
     đây là một lượt chạy mới với batch_id mới nhưng cùng khoá chính — INSERT thuần
     sẽ vi phạm PRIMARY KEY."""
     with _connect() as con:
         con.execute(
-            "INSERT INTO akali_batches (akali_job_id, claim_token, batch_id, excel_stem) "
-            "VALUES (?, ?, ?, ?) "
+            "INSERT INTO akali_batches (akali_job_id, claim_token, batch_id, excel_stem, excel_errors) "
+            "VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(akali_job_id) DO UPDATE SET "
             "claim_token = excluded.claim_token, batch_id = excluded.batch_id, "
-            "excel_stem = excluded.excel_stem, status = 'running', "
+            "excel_stem = excluded.excel_stem, excel_errors = excluded.excel_errors, status = 'running', "
             # Phải xoá cờ huỷ của LƯỢT TRƯỚC: không xoá thì lượt chạy mới
             # (akali giao lại cùng job id) bị huỷ oan ngay ở vòng lặp đầu tiên.
             # Link sớm cũng xoá: lượt mới chỉ gửi link khi chính nó đã có video lên Drive.
             "cancel_requested = 0, output_url = NULL",
-            (akali_job_id, claim_token, batch_id, excel_stem),
+            (akali_job_id, claim_token, batch_id, excel_stem,
+             json.dumps(excel_errors, ensure_ascii=False) if excel_errors else None),
         )
+
+
+def _batch_excel_errors(akali_job_id):
+    with _connect() as con:
+        row = con.execute(
+            "SELECT excel_errors FROM akali_batches WHERE akali_job_id = ?", (akali_job_id,)
+        ).fetchone()
+    try:
+        return json.loads(row["excel_errors"]) if row and row["excel_errors"] else []
+    except ValueError:
+        return []
 
 
 def _mark_batch(akali_job_id, status):
@@ -399,6 +434,25 @@ def _mark_batch(akali_job_id, status):
         con.execute(
             "UPDATE akali_batches SET status = ? WHERE akali_job_id = ?", (status, akali_job_id)
         )
+
+
+def _update_claim_token(akali_job_id, claim_token):
+    """akali giao LẠI đúng job đang 'running' (lease cũ hết hạn rồi máy này claim lại)
+    kèm claim_token MỚI. Không lưu token mới thì lần khởi động sau
+    _resume_pending_batches() heartbeat bằng token cũ -> 409 lease_lost -> bỏ oan
+    một batch vẫn đang là của máy này."""
+    with _connect() as con:
+        con.execute(
+            "UPDATE akali_batches SET claim_token = ? WHERE akali_job_id = ?",
+            (claim_token, akali_job_id),
+        )
+
+
+def _has_running_batches():
+    with _connect() as con:
+        return con.execute(
+            "SELECT 1 FROM akali_batches WHERE status = 'running' LIMIT 1"
+        ).fetchone() is not None
 
 
 def _batch_output_url(akali_job_id):
@@ -508,7 +562,17 @@ def _prepare_and_submit(akali_job_id, folder, params):
     except Exception as e:
         raise BridgeFailure(f"submit_jobs lỗi: {e}", retryable=True) from e
 
-    return batch_id, excel_stem
+    return batch_id, excel_stem, _report_excel_errors(errors)
+
+
+# Dòng không có câu trả lời: akali đếm riêng thành expected_skipped, KHÔNG tính vào số video
+# phải có (docs/doi-chieu-drive.md mục 1) — báo nó là "lỗi" sẽ làm lệch phần đối chiếu.
+_SKIPPED_ROW_ERROR = "subText rỗng"
+
+
+def _report_excel_errors(errors):
+    return [{"row": e["row"], "error": str(e["error"])} for e in errors
+            if str(e.get("error")) != _SKIPPED_ROW_ERROR]
 
 
 # ------------------------------------------- engine wan2 = Wan-Animate-2 (doc_api/AKALI_WAN2.md)
@@ -608,7 +672,7 @@ def _prepare_and_submit_wan2(akali_job_id, folder, params):
         raise BridgeFailure(f"tham số Wan2 không hợp lệ: {e}", retryable=False) from e
     _log(f"job #{akali_job_id}: Wan2 render job #{render_job_id} ({image.name} + {video.name}, "
          f"preset={options['preset']}) -> Drive/{folder_name}")
-    return f"{_WAN2_BATCH_PREFIX}{render_job_id}", folder_name
+    return f"{_WAN2_BATCH_PREFIX}{render_job_id}", folder_name, None
 
 
 def _wan2_progress(row):
@@ -627,26 +691,16 @@ def _is_drive_quota_error(error):
     return "storagequotaexceeded" in text or "storage quota has been exceeded" in text
 
 
-def _retry_wan2_upload(row):
-    """Upload lại video đã render (queue_worker chỉ thử 1 lần), cùng tên file và folder."""
-    from queue_worker import _drive_safe_name
-
-    path = row.get("output_path")
-    if not path or not Path(path).is_file():
-        raise RuntimeError(f"không còn file video để upload lại: {path}")
-    info = gdrive.upload_file(path, name=_drive_safe_name(path), subfolder=row.get("drive_folder"))
-    db.set_drive_result(row["id"], link=info.get("webViewLink"))
-
-
-_WAN2_UPLOAD_STUCK_SECONDS = 15 * 60  # done mà chưa có drive_link/drive_error: thread upload đã chết
-
-
 def _wait_for_wan2(akali_job_id, claim_token, render_job_id):
     """Heartbeat tới khi render job có kết quả cuối. Trả (outcome, row):
     done | failed | cancelled | cancel_requested | drive_quota | drive_failed | missing | stopped,
-    hoặc reason của 409 ('canceled' | 'lease_lost' | 'not_found' | 'unknown')."""
+    hoặc reason của 409 ('canceled' | 'lease_lost' | 'not_found' | 'unknown').
+
+    Upload Drive do hàng chờ của queue_worker lo (đẩy lần lượt, hỏng thì thử lại 3 lần).
+    Video còn drive_pending mà chưa có lỗi = đang xếp hàng / đang đẩy -> cứ đợi. Có
+    drive_error = cả đợt đã hỏng (worker hẹn 5 tiếng sau) -> không giữ lease 5 tiếng, báo
+    akali để máy khác làm (xem _finish_wan2)."""
     next_heartbeat = 0.0
-    attempts, retry_at, done_since = 0, None, None
     while _RUNNING:
         row = db.get_job(render_job_id)
         if _batch_cancel_requested(akali_job_id):
@@ -667,27 +721,10 @@ def _wait_for_wan2(akali_job_id, claim_token, render_job_id):
             if row.get("drive_link"):
                 return "done", row
             error = row.get("drive_error")
-            done_since = done_since or now
-            if not error and now - done_since > _WAN2_UPLOAD_STUCK_SECONDS:
-                error = "upload Drive không kết thúc sau 15 phút"
-                db.set_drive_result(render_job_id, error=error)
             if error:
-                if _is_drive_quota_error(error):
-                    return "drive_quota", row
-                if attempts >= len(_WAN2_UPLOAD_RETRY_DELAYS):
-                    return "drive_failed", row
-                if retry_at is None:
-                    retry_at = now + _WAN2_UPLOAD_RETRY_DELAYS[attempts]
-                    _log(f"job #{akali_job_id}: upload Drive lỗi ({error}) — thử lại sau "
-                         f"{_WAN2_UPLOAD_RETRY_DELAYS[attempts]}s ({attempts + 1}/{len(_WAN2_UPLOAD_RETRY_DELAYS)})")
-                elif now >= retry_at:
-                    attempts, retry_at = attempts + 1, None
-                    try:
-                        _retry_wan2_upload(row)
-                        _log(f"job #{akali_job_id}: upload lại lên Drive OK")
-                    except Exception as e:
-                        db.set_drive_result(render_job_id, error=e)
-                        _log(f"job #{akali_job_id}: upload lại lỗi — {e}")
+                return ("drive_quota" if _is_drive_quota_error(error) else "drive_failed"), row
+            if not row.get("drive_pending"):
+                return "drive_failed", row  # máy tắt Drive lúc job xong -> không bao giờ lên
         time.sleep(min(5.0, _heartbeat_seconds()))
     return "stopped", None
 
@@ -697,21 +734,14 @@ def _finish_wan2(akali_job_id, claim_token, batch_id, folder_name):
     render_job_id = int(batch_id[len(_WAN2_BATCH_PREFIX):])
     outcome, row = _wait_for_wan2(akali_job_id, claim_token, render_job_id)
 
-    if outcome == "canceled":  # huỷ trên dashboard akali (nhánh H)
-        _abandon_batch(akali_job_id, batch_id, folder_name, "akali báo canceled")
-        return
-    if outcome in ("lease_lost", "not_found", "unknown"):
-        _mark_batch(akali_job_id, "abandoned")
-        _log(f"job #{akali_job_id}: 409 reason={outcome} — ngừng theo dõi, KHÔNG gọi /complete hay /fail")
+    if outcome in _CONFLICT_REASONS:
+        _drop_on_conflict(akali_job_id, batch_id, folder_name, outcome, "/heartbeat")
         return
     if outcome == "stopped":
         _log(f"job #{akali_job_id}: bridge đang tắt — lần chạy sau nối tiếp qua akali_batches")
         return
     if outcome in ("cancel_requested", db.STATUS_CANCELLED):  # huỷ ở máy render (nhánh U)
-        try:
-            cancel(akali_job_id, claim_token, "người dùng dừng job ở máy render")
-        except requests.HTTPError as e:
-            _log(f"job #{akali_job_id}: /cancel lỗi — {e}")
+        _report_local_cancel(akali_job_id, claim_token, "người dùng dừng job ở máy render")
         _abandon_batch(akali_job_id, batch_id, folder_name, "huỷ ở máy render")
         return
 
@@ -726,11 +756,17 @@ def _finish_wan2(akali_job_id, claim_token, batch_id, folder_name):
     elif outcome == "drive_quota":
         failure = (f"Drive máy render hết dung lượng — dọn Drive rồi bấm Chạy lại ({row.get('drive_error')})", False)
     elif outcome == "drive_failed":
-        failure = (f"upload Drive lỗi sau {len(_WAN2_UPLOAD_RETRY_DELAYS)} lần thử lại: {row.get('drive_error')}. "
+        failure = (f"upload Drive lỗi: {row.get('drive_error') or 'video không vào hàng chờ Drive'}. "
                    f"Video vẫn ở máy render: {row.get('output_path')}", True)
+    if outcome in ("drive_quota", "drive_failed"):
+        # Rút khỏi hàng chờ: akali giao job cho máy khác rồi, video máy này đẩy lên sau
+        # 5 tiếng sẽ nằm chung folder wan2__job<id> -> akali trừ point 2 lần (§3.3).
+        db.cancel_drive_upload(job_id=render_job_id)
     if failure:
         _log(f"job #{akali_job_id}: /fail retryable={failure[1]} — {failure[0]}")
-        fail(akali_job_id, claim_token, failure[0], retryable=failure[1])
+        reason = fail(akali_job_id, claim_token, failure[0], retryable=failure[1])
+        if reason:
+            _log(f"job #{akali_job_id}: /fail 409 reason={reason} — job đã không còn của máy này")
         _mark_batch(akali_job_id, "abandoned")
         return
 
@@ -748,10 +784,62 @@ def _finish_wan2(akali_job_id, claim_token, batch_id, folder_name):
     except Exception as e:
         _log(f"job #{akali_job_id}: chưa dọn được folder kết quả (còn giữ lease, thử lại vòng sau) — {e}")
         return
+    _report_complete(akali_job_id, claim_token, batch_id, folder_name, output_url)
+
+
+# ---------------------------------------------------------------- 409 + báo kết quả (mục 3.2-3.5)
+
+_CONFLICT_REASONS = ("canceled", "lease_lost", "not_found", "unknown")
+
+
+def _drop_on_conflict(akali_job_id, batch_id, excel_stem, reason, where):
+    """Xử 409 từ BẤT KỲ endpoint nào (mục 3.2): job không còn của máy này.
+
+    'canceled' -> nhánh H, đủ 6 bước mục 4.1 (kể cả xoá dòng còn lại khỏi tts_jobs).
+    Còn lại -> chỉ đánh dấu abandoned: để 'running' thì mọi lần khởi động sau đều
+    heartbeat lại một job không còn của mình (đúng lỗi job 80). Không dọn hàng chờ
+    nội bộ — 'lease_lost' nghĩa là máy khác đang làm, dòng tts_jobs của máy này cứ
+    để chạy nốt. Cả hai nhánh đều KHÔNG gọi /complete hay /fail nữa."""
+    if reason == "canceled":
+        _abandon_batch(akali_job_id, batch_id, excel_stem, f"akali báo canceled ({where})")
+        return
+    _mark_batch(akali_job_id, "abandoned")
+    if batch_id.startswith(_WAN2_BATCH_PREFIX):
+        # Job wan2 đã sang máy khác: video của máy này mà vẫn lên folder wan2__job<id> thì
+        # folder có 2 video, trái cam kết "đúng 1 mp4" (doc_api/AKALI_WAN2.md §4.4). Dừng render
+        # và rút khỏi hàng chờ Drive. (Batch Excel thì để chạy nốt như cũ.)
+        stopped = db.request_cancel_by_drive_folder(excel_stem)
+        unqueued = db.cancel_drive_upload(drive_folder=excel_stem)
+        _log(f"job #{akali_job_id}: wan2 đã sang máy khác — dừng {len(stopped)} render job, "
+             f"rút {unqueued} video khỏi hàng chờ Drive")
+    _log(f"job #{akali_job_id}: {where} 409 reason={reason} — ngừng theo dõi vĩnh viễn, "
+         f"KHÔNG gọi /complete hay /fail")
+
+
+def _report_local_cancel(akali_job_id, claim_token, reason):
+    """Nhánh U (mục 3.5, 4.2) — /cancel chứ KHÔNG /fail. 409 canceled = dashboard vừa
+    huỷ trước, không phải lỗi. Lỗi mạng chỉ log: batch vẫn bị dọn ở máy này, akali
+    sẽ thấy lệch ở vòng đối soát/lease hết hạn."""
     try:
-        complete(akali_job_id, claim_token, output_url)
+        conflict = cancel(akali_job_id, claim_token, reason)
+    except requests.RequestException as e:
+        _log(f"job #{akali_job_id}: /cancel lỗi — {e}")
+        return
+    if conflict and conflict != "canceled":
+        _log(f"job #{akali_job_id}: /cancel 409 reason={conflict} — job đã không còn của máy này")
+
+
+def _report_complete(akali_job_id, claim_token, batch_id, excel_stem, output_url, report=None):
+    try:
+        # wan2 không đối chiếu số video (docs/doi-chieu-drive.md mục 1) -> không kèm report.
+        extra = {"report": report} if report is not None else {}
+        conflict = complete(akali_job_id, claim_token, output_url, **extra)
     except requests.HTTPError as e:
         _log(f"job #{akali_job_id}: /complete lỗi — {e} (job vẫn 'running', thử lại vòng sau)")
+        return
+    if conflict:
+        # Mục 3.3: job đã huỷ thì akali không ghi nhận kết quả về muộn.
+        _drop_on_conflict(akali_job_id, batch_id, excel_stem, conflict, "/complete")
         return
     _mark_batch(akali_job_id, "reported")
     _log(f"job #{akali_job_id}: DONE -> {output_url}")
@@ -776,8 +864,11 @@ def _abandon_batch(akali_job_id, batch_id, excel_stem, reason):
 
     removed = tts_db.delete_unstarted_in_batch(batch_id)
     cancelled = db.request_cancel_by_drive_folder(excel_stem)
+    # Video đã render xong nhưng còn xếp hàng chờ Drive cũng phải rút ra: mục 4.1 —
+    # không video nào của batch đã huỷ được đẩy lên Drive sau thời điểm huỷ.
+    unqueued = db.cancel_drive_upload(drive_folder=excel_stem)
     _log(f"job #{akali_job_id}: huỷ ({reason}) — xoá {removed} dòng TTS chưa chạy, "
-         f"huỷ {len(cancelled)} render job")
+         f"huỷ {len(cancelled)} render job, rút {unqueued} video khỏi hàng chờ Drive")
 
     # Quét lại: một dòng đang 'submitting' lúc nãy có thể vừa kịp tạo render job
     # SAU lượt quét đầu (tts_worker gọi add_job trước mark_done). Không quét lại
@@ -786,8 +877,10 @@ def _abandon_batch(akali_job_id, batch_id, excel_stem, reason):
     while _RUNNING and time.monotonic() < deadline:
         time.sleep(1.0)
     late = db.request_cancel_by_drive_folder(excel_stem)
-    if late:
-        _log(f"job #{akali_job_id}: quét lại bắt thêm {len(late)} render job sinh muộn")
+    late_uploads = db.cancel_drive_upload(drive_folder=excel_stem)
+    if late or late_uploads:
+        _log(f"job #{akali_job_id}: quét lại bắt thêm {len(late)} render job sinh muộn, "
+             f"{late_uploads} video vừa vào hàng chờ Drive")
 
     workdir = _workdir() / str(akali_job_id)
     shutil.rmtree(workdir, ignore_errors=True)
@@ -806,7 +899,11 @@ def _row_finished(tts_status, render_status, job_row):
     if render_status in ("failed", "cancelled"):
         return True
     if render_status == "done":
-        return bool(job_row and (job_row.get("drive_link") or job_row.get("drive_error")))
+        # drive_error = cả đợt đẩy (1 + 3 lần thử lại) đã hỏng, worker hẹn 5 tiếng sau
+        # đẩy lại VÀO ĐÚNG thư mục batch — link thư mục báo akali vẫn đúng, không giữ
+        # lease cả 5 tiếng. Không còn drive_pending mà chưa có link = máy không bật Drive.
+        return bool(job_row and (job_row.get("drive_link") or job_row.get("drive_error")
+                                 or not job_row.get("drive_pending")))
     return False
 
 
@@ -906,18 +1003,9 @@ def _finish_batch(akali_job_id, claim_token, batch_id, excel_stem):
         return
     outcome, succeeded, cancelled = _wait_for_batch(akali_job_id, claim_token, batch_id, excel_stem)
 
-    if outcome == "canceled":
-        # Nhánh H (mục 4.1) — người dùng bấm Huỷ trên dashboard.
-        _abandon_batch(akali_job_id, batch_id, excel_stem, "akali báo canceled")
-        return
-    if outcome in ("lease_lost", "not_found", "unknown"):
-        # Vẫn phải đánh dấu abandoned: để 'running' thì mọi lần khởi động sau đều
-        # heartbeat lại một job không còn của mình (đúng lỗi job 80). Không dọn
-        # hàng chờ nội bộ ở đây — 'lease_lost' nghĩa là máy khác đang làm batch
-        # này, nhưng dòng tts_jobs là của RIÊNG máy này nên cứ để chạy nốt.
-        _mark_batch(akali_job_id, "abandoned")
-        _log(f"job #{akali_job_id}: 409 reason={outcome} — ngừng theo dõi vĩnh viễn, "
-             f"KHÔNG gọi /complete hay /fail")
+    if outcome in _CONFLICT_REASONS:
+        # 'canceled' = nhánh H (mục 4.1), người dùng bấm Huỷ trên dashboard.
+        _drop_on_conflict(akali_job_id, batch_id, excel_stem, outcome, "/heartbeat")
         return
     if outcome == "stopped":
         _log(f"job #{akali_job_id}: bridge đang tắt giữa chừng — để nguyên, lần chạy sau nối tiếp qua akali_batches")
@@ -934,16 +1022,16 @@ def _finish_batch(akali_job_id, claim_token, batch_id, excel_stem):
         # từng dòng qua UI cũ (không đi qua cờ).
         _log(f"job #{akali_job_id}: batch bị huỷ ở máy render "
              f"({succeeded} dòng đã xong, {cancelled} dòng bị huỷ) — /cancel")
-        try:
-            cancel(akali_job_id, claim_token, "người dùng dừng batch ở máy render")
-        except requests.HTTPError as e:
-            _log(f"job #{akali_job_id}: /cancel lỗi — {e}")
+        _report_local_cancel(akali_job_id, claim_token, "người dùng dừng batch ở máy render")
         _abandon_batch(akali_job_id, batch_id, excel_stem, "huỷ ở máy render")
         return
 
     if succeeded == 0:
         _log(f"job #{akali_job_id}: không dòng nào ra video — /fail (mục 10 giai đoạn 3)")
-        fail(akali_job_id, claim_token, "Không có dòng nào render thành công", retryable=False)
+        conflict = fail(akali_job_id, claim_token, "Không có dòng nào render thành công", retryable=False)
+        if conflict:
+            _drop_on_conflict(akali_job_id, batch_id, excel_stem, conflict, "/fail")
+            return
         _mark_batch(akali_job_id, "abandoned")
         return
 
@@ -954,12 +1042,55 @@ def _finish_batch(akali_job_id, claim_token, batch_id, excel_stem):
         return
 
     try:
-        complete(akali_job_id, claim_token, output_url)
-    except requests.HTTPError as e:
-        _log(f"job #{akali_job_id}: /complete lỗi — {e} (batch vẫn 'running', thử lại vòng sau)")
-        return
-    _mark_batch(akali_job_id, "reported")
-    _log(f"job #{akali_job_id}: DONE -> {output_url}")
+        report = _build_report(akali_job_id, batch_id)
+    except Exception as e:  # report là tuỳ chọn — lỗi dựng report không được chặn /complete
+        _log(f"job #{akali_job_id}: không dựng được report, gửi /complete không kèm — {e}")
+        report = None
+    _report_complete(akali_job_id, claim_token, batch_id, excel_stem, output_url, report)
+
+
+_REPORT_MAX_FAILED = 100   # akali chỉ lấy tối đa 100 dòng lỗi
+_REPORT_ERROR_CHARS = 300  # akali cắt câu lỗi còn 300 ký tự
+
+
+def _build_report(akali_job_id, batch_id):
+    """`report` cho /complete (docs/doi-chieu-drive.md mục 4.1-4.2): mỗi dòng Excel không
+    có video trên Drive kèm bước hỏng (excel | tts | render | upload) và câu lỗi."""
+    failed = [{"row": e["row"], "stage": "excel", "error": e["error"]}
+              for e in _batch_excel_errors(akali_job_id)]
+    results = tts_db.results_for_batch(batch_id)
+    done = 0
+    for excel_row in sorted(results, key=lambda r: (r is None, r)):
+        r = results[excel_row]
+        if r.get("drive_link"):
+            done += 1
+            continue
+        tts_status, render_status = r.get("tts_status"), r.get("render_status")
+        if tts_status in ("failed_permanent", "failed_retryable"):
+            stage, error = "tts", r.get("tts_error") or "không tạo được giọng"
+        elif render_status == "failed":
+            stage, error = "render", r.get("render_error") or "render lỗi"
+        elif render_status == "cancelled":
+            stage, error = "render", "video bị huỷ ở máy render"
+        elif render_status == "done":
+            stage, error = "upload", r.get("drive_error") or "chưa lên được Drive"
+        else:
+            stage, error = "render", f"không có video (tts={tts_status}, render={render_status})"
+        failed.append({"row": excel_row, "stage": stage, "error": error})
+    failed.sort(key=lambda f: (f["row"] is None, f["row"]))
+    for f in failed:
+        f["error"] = str(f["error"])[:_REPORT_ERROR_CHARS]
+    return {"total": len(results) + len(_batch_excel_errors(akali_job_id)),
+            "done": done, "failed": failed[:_REPORT_MAX_FAILED]}
+
+
+def _fail_unsaved(akali_job_id, claim_token, error, retryable):
+    """/fail cho job chưa kịp có batch nội bộ (lỗi ở bước 4-9) — không có gì để dọn,
+    409 (vd vừa bị huỷ trên dashboard) chỉ cần log rồi xoá workdir."""
+    conflict = fail(akali_job_id, claim_token, error, retryable=retryable)
+    if conflict:
+        _log(f"job #{akali_job_id}: /fail 409 reason={conflict} — job đã không còn của máy này")
+    shutil.rmtree(_workdir() / str(akali_job_id), ignore_errors=True)
 
 
 def _handle_job(job):
@@ -971,22 +1102,24 @@ def _handle_job(job):
     if existing and existing["status"] == "running":
         _log(f"job #{akali_job_id}: batch {existing['batch_id']} đã có (idempotency, mục 6) — theo dõi tiếp")
         batch_id, excel_stem = existing["batch_id"], existing["excel_stem"]
+        if existing["claim_token"] != claim_token:
+            _update_claim_token(akali_job_id, claim_token)
     else:
         try:
             folder = _download_batch_folder(akali_job_id, job.get("drive_file_id"))
             if params.get("engine") == WAN2_ENGINE:
-                batch_id, excel_stem = _prepare_and_submit_wan2(akali_job_id, folder, params)
+                batch_id, excel_stem, excel_errors = _prepare_and_submit_wan2(akali_job_id, folder, params)
             else:
-                batch_id, excel_stem = _prepare_and_submit(akali_job_id, folder, params)
+                batch_id, excel_stem, excel_errors = _prepare_and_submit(akali_job_id, folder, params)
         except BridgeFailure as e:
             _log(f"job #{akali_job_id}: {e} (retryable={e.retryable})")
-            fail(akali_job_id, claim_token, str(e), retryable=e.retryable)
+            _fail_unsaved(akali_job_id, claim_token, str(e), e.retryable)
             return
         except Exception as e:
             _log(f"job #{akali_job_id}: lỗi không lường trước lúc chuẩn bị batch — {e}")
-            fail(akali_job_id, claim_token, str(e), retryable=True)
+            _fail_unsaved(akali_job_id, claim_token, str(e), True)
             return
-        _save_batch(akali_job_id, claim_token, batch_id, excel_stem)
+        _save_batch(akali_job_id, claim_token, batch_id, excel_stem, excel_errors)
 
     _finish_batch(akali_job_id, claim_token, batch_id, excel_stem)
 
@@ -1010,7 +1143,9 @@ def _reconcile():
     for job_id in remote.keys() - local.keys():
         _log(f"đối soát: job #{job_id} akali giao cho máy này nhưng bridge không theo dõi — /fail retryable")
         try:
-            fail(job_id, remote[job_id].get("claim_token"), "bridge mất dấu job", retryable=True)
+            conflict = fail(job_id, remote[job_id].get("claim_token"), "bridge mất dấu job", retryable=True)
+            if conflict:
+                _log(f"đối soát: /fail job #{job_id} 409 reason={conflict} — akali đã tự thu hồi")
         except requests.HTTPError as e:
             _log(f"đối soát: /fail job #{job_id} lỗi — {e}")
 
@@ -1022,9 +1157,11 @@ def _reconcile():
 
 
 def _resume_pending_batches():
-    """Lúc mới khởi động, chủ động nối lại MỌI batch còn 'running' từ lần chạy
-    trước bằng claim_token đã lưu — KHÔNG chờ akali cấp lại đúng job đó qua
-    /claim. Thiếu bước này thì một batch đã render xong hết trong lúc bridge
+    """Chủ động nối lại MỌI batch còn 'running' bằng claim_token đã lưu — KHÔNG chờ
+    akali cấp lại đúng job đó qua /claim. Vòng lặp chính gọi hàm này mỗi khi còn
+    batch 'running' (lúc khởi động, hoặc batch trước dừng ở "thử lại vòng sau")
+    và KHÔNG claim job mới cho tới khi hết — mục 6 bước 1: rảnh = không có batch
+    running. Thiếu bước này thì một batch đã render xong hết trong lúc bridge
     tắt/restart sẽ bị bỏ quên vĩnh viễn nếu akali chưa kịp thu hồi lease để cấp
     lại (gặp thật: job #80 render xong 10/10, upload Drive xong xuôi, nhưng
     không ai gọi /complete vì bridge quay lại claim job #81 mới trước khi lease
@@ -1039,6 +1176,109 @@ def _resume_pending_batches():
             return
         _log(f"job #{row['akali_job_id']}: batch {row['batch_id']} còn dở từ lần chạy trước — nối lại theo dõi")
         _finish_batch(row["akali_job_id"], row["claim_token"], row["batch_id"], row["excel_stem"])
+
+
+# ---------------------------------------------------------------- đồng bộ lại lên Drive (docs/doi-chieu-drive.md mục 5)
+#
+# akali thấy thư mục kết quả của một job ĐÃ XONG thiếu video -> nhờ chính máy đã render nó
+# đẩy lại những video còn trên ổ. Không render lại, không có claim_token (job đã xong):
+# akali rào bằng worker_id.
+
+_RESYNC_WAIT_SECONDS = 25 * 60  # akali giao lại sau 30 phút 'uploading' không báo
+
+
+def list_resync_jobs():
+    """Job akali nhờ máy này đẩy lại. [] nếu akali bản cũ chưa có endpoint (404/405)."""
+    r = requests.get(_base_url() + "/api/worker/resync", headers=_headers(),
+                     params={"worker_id": _worker_id()}, timeout=15)
+    if r.status_code in (404, 405):
+        return []
+    r.raise_for_status()
+    return (r.json() or {}).get("jobs", [])
+
+
+def report_resync(job_id, status, uploaded=None, error=None):
+    """status: uploading | done | unavailable | failed. Trả reason nếu 409
+    ('not_requested' = không còn yêu cầu cho máy này, bỏ qua)."""
+    payload = {"worker_id": _worker_id(), "status": status}
+    if uploaded is not None:
+        payload["uploaded"] = int(uploaded)
+    if error:
+        payload["error"] = str(error)[:2000]
+    return _post_or_conflict(f"/api/worker/jobs/{job_id}/resync", payload)
+
+
+def _batch_render_jobs(batch):
+    """Mọi render job (dict của bảng jobs) thuộc batch akali — Excel hay wan2."""
+    batch_id = batch["batch_id"]
+    if batch_id.startswith(_WAN2_BATCH_PREFIX):
+        ids = [int(batch_id[len(_WAN2_BATCH_PREFIX):])]
+    else:
+        ids = [r["render_job_id"] for r in tts_db.results_for_batch(batch_id).values()
+               if r.get("render_job_id")]
+    return [row for row in (db.get_job(i) for i in ids) if row]
+
+
+def _resync_one(job):
+    akali_job_id = job["id"]
+    batch = _get_batch(akali_job_id)
+    if batch is None:
+        report_resync(akali_job_id, "unavailable", error="máy render không còn dữ liệu batch của job này")
+        return
+    # Chỉ video đã render xong mà chưa có trên Drive. Dòng render hỏng thì không có gì
+    # để đẩy — phần đó phải "Chạy lại". Dòng đã có drive_link thì không đẩy lại (ra video trùng).
+    missing = [r for r in _batch_render_jobs(batch)
+               if r["status"] == db.STATUS_DONE and not r.get("drive_link")]
+    on_disk = [r for r in missing if r.get("output_path") and Path(r["output_path"]).is_file()]
+    if not on_disk:
+        if missing:
+            report_resync(akali_job_id, "unavailable",
+                          error=f"{len(missing)} video chưa lên Drive nhưng file không còn trên máy render")
+        else:
+            # Không thiếu gì ở phía máy này (hàng chờ Drive có thể đã tự đẩy xong sau
+            # /complete) — báo done để akali đếm lại.
+            report_resync(akali_job_id, "done", uploaded=0)
+        return
+
+    if report_resync(akali_job_id, "uploading"):
+        return  # 409 not_requested — yêu cầu đã bị rút
+    ids = [r["id"] for r in on_disk]
+    db.requeue_drive_upload(ids)
+    _log(f"resync job #{akali_job_id}: đưa {len(ids)} video lên đầu hàng chờ Drive")
+
+    deadline = time.monotonic() + _RESYNC_WAIT_SECONDS
+    while _RUNNING and time.monotonic() < deadline:
+        rows = [db.get_job(i) or {} for i in ids]
+        # Xong khi mỗi video đã lên, hoặc đã hỏng hết một đợt (worker hẹn 5 tiếng sau).
+        if all(r.get("drive_link") or r.get("drive_error") or not r.get("drive_pending") for r in rows):
+            break
+        time.sleep(5)
+    if not _RUNNING:
+        return  # akali tự giao lại sau 30 phút; lần chạy sau làm tiếp
+
+    rows = [db.get_job(i) or {} for i in ids]
+    uploaded = sum(1 for r in rows if r.get("drive_link"))
+    errors = sorted({r.get("drive_error") or "chưa đẩy xong (hàng chờ Drive của queue_worker có đang chạy?)"
+                     for r in rows if not r.get("drive_link")})
+    status = "done" if uploaded or not errors else "failed"
+    report_resync(akali_job_id, status, uploaded=uploaded, error="; ".join(errors) or None)
+    _log(f"resync job #{akali_job_id}: {status}, đẩy được {uploaded}/{len(ids)} video")
+
+
+def _resync():
+    for job in list_resync_jobs():
+        if not _RUNNING:
+            return
+        try:
+            _resync_one(job)
+        except requests.RequestException:
+            raise
+        except Exception as e:
+            _log(f"resync job #{job.get('id')}: lỗi — {e}")
+            try:
+                report_resync(job["id"], "failed", error=e)
+            except requests.RequestException as e2:
+                _log(f"resync job #{job.get('id')}: không báo được failed — {e2}")
 
 
 # ---------------------------------------------------------------- single-instance lock (giống queue_worker.py)
@@ -1091,13 +1331,32 @@ def main():
     # Bước 0 (mục 6) — đối soát TRƯỚC khi claim, rồi mới nối lại batch còn dở.
     # Thứ tự này quan trọng: đối soát dọn sạch những batch akali không còn công
     # nhận, để _resume_pending_batches() không đi heartbeat đúng mấy job đó.
-    next_reconcile = 0.0
+    next_reconcile = next_resync = 0.0
     while _RUNNING:
         try:
             if time.monotonic() >= next_reconcile:
                 _reconcile()
                 next_reconcile = time.monotonic() + _reconcile_seconds()
+
+            # Bước 1 (phần 1) — còn batch 'running' thì chưa rảnh: nối lại nó trước.
+            # Trước đây batch dừng ở "thử lại vòng sau" (export/upload/complete lỗi)
+            # phải đợi tới lượt đối soát kế (5 phút) mới được thử lại, trong lúc đó
+            # bridge đi claim job mới và ôm nó hàng giờ -> lease batch cũ cháy.
+            if _has_running_batches():
                 _resume_pending_batches()
+                if _has_running_batches():
+                    time.sleep(_poll_seconds())
+                continue
+
+            # Đồng bộ lại Drive (docs/doi-chieu-drive.md mục 5.1): cùng nhịp đối soát, và CHỈ
+            # khi không ôm batch nào — resync chờ hàng chờ Drive tới 25 phút, lâu gần bằng
+            # lease 30 phút của một batch đang chạy. Lỗi resync không chặn việc claim.
+            if time.monotonic() >= next_resync:
+                next_resync = time.monotonic() + _reconcile_seconds()
+                try:
+                    _resync()
+                except Exception as e:
+                    _log(f"resync lỗi (thử lại nhịp sau): {e}")
 
             # Bước 1 — rảnh? Máy 1 GPU, đừng claim khi queue_worker đang render job
             # tay (mục 8.5: claim bấm giờ lease ngay, xếp hàng chờ là cháy lease).

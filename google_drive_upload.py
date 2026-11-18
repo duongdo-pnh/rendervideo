@@ -56,7 +56,7 @@ def _reload_if_changed():
     """Re-read .env when it changes on disk — without this, queue_worker.py
     (a long-lived process, imports this module once at startup) never sees
     GOOGLE_DRIVE_UPLOAD_ENABLED/FOLDER_ID changes saved later through the UI
-    until the worker itself restarts: _start_drive_upload() would keep
+    until the worker itself restarts: _drive_subfolder() would keep
     silently no-op'ing (drive_enabled() stuck False) forever, with no error
     logged anywhere since it never even attempts the upload. Same pattern as
     latentsync/tts/factory.py's reload_config()."""
