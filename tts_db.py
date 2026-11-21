@@ -65,6 +65,12 @@ def init_db():
         for col in ("render_config", "keyword", "question_text", "other_key"):
             if col not in cols:
                 con.execute(f"ALTER TABLE tts_jobs ADD COLUMN {col} TEXT")
+        # Migrate: số vòng akali_bridge đã đẩy lại dòng TTS lỗi trong lúc batch còn chạy.
+        if "bridge_requeues" not in cols:
+            con.execute("ALTER TABLE tts_jobs ADD COLUMN bridge_requeues INTEGER NOT NULL DEFAULT 0")
+        # Migrate: tốc độ đọc riêng của dòng (akali params.tts_speed). NULL = TTS_SPEED của máy.
+        if "tts_speed" not in cols:
+            con.execute("ALTER TABLE tts_jobs ADD COLUMN tts_speed REAL")
         con.execute(
             """
             CREATE TABLE IF NOT EXISTS tts_batch (
@@ -159,6 +165,7 @@ def results_for_batch(batch_id):
     with _connect() as con:
         rows = con.execute(
             """SELECT t.excel_row, t.status AS tts_status, t.render_job_id, t.last_error AS tts_error,
+                      t.bridge_requeues,
                       j.status AS render_status, j.output_path, j.name,
                       j.error AS render_error, j.drive_link, j.drive_error
                  FROM tts_jobs t LEFT JOIN jobs j ON t.render_job_id = j.id
@@ -172,18 +179,19 @@ def results_for_batch(batch_id):
 
 def enqueue(batch_id, excel_row, text, provider, voice_id,
             product, video_path, video_type, question_type, render_config=None,
-            keyword=None, question_text=None, other_key=None):
+            keyword=None, question_text=None, other_key=None, tts_speed=None):
+    """tts_speed: tốc độ đọc riêng của dòng này, None = TTS_SPEED chung của máy."""
     with _connect() as con:
         cur = con.execute(
             """
             INSERT INTO tts_jobs (batch_id, excel_row, text, provider, voice_id,
                                   product, video_path, video_type, question_type, render_config,
-                                  keyword, question_text, other_key)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  keyword, question_text, other_key, tts_speed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (batch_id, excel_row, text, provider, voice_id,
              product, str(video_path), video_type, question_type, render_config,
-             keyword, question_text, other_key),
+             keyword, question_text, other_key, tts_speed),
         )
         return cur.lastrowid
 
@@ -410,6 +418,24 @@ def requeue_dead_letter(batch_id=None):
         args = (batch_id,)
     with _connect() as con:
         return con.execute(q, args).rowcount
+
+
+def requeue_failed_in_batch(batch_id, max_rounds, min_age_seconds):
+    """akali_bridge: đẩy lại MỌI dòng TTS lỗi (failed_retryable lẫn failed_permanent)
+    của batch về hàng chờ, mỗi dòng tối đa max_rounds vòng, và chỉ khi đã lỗi được
+    ít nhất min_age_seconds (cho lỗi tạm thời phía nhà cung cấp kịp hết).
+
+    next_attempt_at=now -> xếp SAU các dòng pending đang chờ, không chen hàng.
+    Trả số dòng đã đẩy lại."""
+    with _connect() as con:
+        return con.execute(
+            "UPDATE tts_jobs SET status='pending', attempt_count=0, next_attempt_at=?, "
+            "bridge_requeues=bridge_requeues+1, updated_at=datetime('now','localtime') "
+            "WHERE batch_id=? AND status IN ('failed_retryable','failed_permanent') "
+            "AND bridge_requeues < ? "
+            "AND updated_at <= datetime('now','localtime', ?)",
+            (time.time(), batch_id, int(max_rounds), f"-{int(min_age_seconds)} seconds"),
+        ).rowcount
 
 
 def requeue_failed_permanent(ids):

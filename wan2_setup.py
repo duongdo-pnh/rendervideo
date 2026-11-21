@@ -182,16 +182,32 @@ def driver_reason():
     return None
 
 
-def preflight():
-    """(code, reason): 0 = go, 3 = this machine cannot run Wan2 (do not install), 1 = fix and retry."""
+def gpu_reason():
+    """Why this machine's GPU can never run Wan2 (no NVIDIA GPU, or under MIN_VRAM_GIB, e.g. RTX 3080 /
+    3080 Ti), or None. Such a machine never downloads the models and the UI hides the engine's tab."""
     import gpu_info
 
     total = gpu_info.gpu_total_gib()
     if total <= 0:
-        return 3, "Không tìm thấy GPU NVIDIA — Wan2 không chạy được trên máy này."
+        return "Không tìm thấy GPU NVIDIA — Wan2 không chạy được trên máy này."
     if total < wan2_adapter.MIN_VRAM_GIB:
         name = gpu_info.current_gpu_name() or "GPU"
-        return 3, f"{name} chỉ có {total:.0f} GB VRAM, Wan2 cần ~{wan2_adapter.MIN_VRAM_GIB} GB — bỏ qua cài đặt."
+        return f"{name} chỉ có {total:.0f} GB VRAM, Wan2 cần ~{wan2_adapter.MIN_VRAM_GIB} GB — bỏ qua cài đặt."
+    return None
+
+
+def gpu_supported():
+    return gpu_reason() is None
+
+
+def preflight():
+    """(code, reason): 0 = go, 3 = this machine cannot run Wan2 (do not install), 1 = fix and retry."""
+    gpu = gpu_reason()
+    if gpu:
+        return 3, gpu
+    import gpu_info
+
+    total = gpu_info.gpu_total_gib()
     driver = driver_reason()
     if driver:  # 1, not 3: an apt driver upgrade fixes it
         return 1, driver

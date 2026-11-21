@@ -136,9 +136,100 @@ class ResyncTests(_DbCase):
             ab._resync_one({"id": 80})
         self.assertEqual(self.reports[-1], ("failed", 0, "drive down"))
 
+    def test_job_running_again_on_this_machine_is_left_alone(self):
+        self.add_row(2, render={"status": "done"})
+        ab._mark_batch(80, "running")
+        ab._resync_one({"id": 80})
+        self.assertEqual(self.reports, [])
+
+    def test_resync_loop_runs_on_its_own_and_survives_errors(self):
+        calls = []
+
+        def fake_resync():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("akali down")
+            ab._RUNNING = False
+
+        self.addCleanup(setattr, ab, "_RUNNING", True)
+        with patch.object(ab, "_resync", side_effect=fake_resync), \
+                patch.object(ab, "_resync_seconds", return_value=0):
+            ab._resync_loop()
+        self.assertEqual(len(calls), 2)
+
+    def test_main_loop_no_longer_waits_for_idle_to_resync(self):
+        import inspect
+
+        src = inspect.getsource(ab.main)
+        self.assertIn("_resync_loop", src)
+        self.assertNotIn("_resync()", src)
+
     def test_old_akali_without_resync_endpoint_is_ignored(self):
         with patch.object(ab.requests, "get", return_value=Mock(status_code=404)):
             self.assertEqual(ab.list_resync_jobs(), [])
+
+
+class TtsRequeueTests(_DbCase):
+    """Voice lỗi trong lúc batch akali còn chạy -> đẩy lại, không để lọt dòng."""
+
+    def age(self, seconds, **cols):
+        sets = ", ".join([f"updated_at=datetime('now','localtime','-{seconds} seconds')"]
+                         + [f"{k}=?" for k in cols])
+        with tts_db._connect() as con:
+            con.execute(f"UPDATE tts_jobs SET {sets}", tuple(cols.values()))
+
+    def tts(self):
+        with tts_db._connect() as con:
+            r = con.execute("SELECT status, attempt_count, bridge_requeues FROM tts_jobs").fetchone()
+        return dict(r)
+
+    def test_failed_voice_is_requeued_and_keeps_the_batch_open(self):
+        self.add_row(2, render={"status": "done", "drive_link": "L"})
+        self.add_row(3, tts_status="failed_permanent")
+        with tts_db._connect() as con:
+            con.execute("UPDATE tts_jobs SET attempt_count=5 WHERE excel_row=3")
+        self.age(120)
+
+        self.assertEqual(ab._batch_snapshot("batch-80")[:2], (2, 1))
+        self.assertEqual(ab._requeue_failed_tts(80, "batch-80"), 1)
+        with tts_db._connect() as con:
+            r = dict(con.execute("SELECT status, attempt_count, bridge_requeues FROM tts_jobs "
+                                 "WHERE excel_row=3").fetchone())
+        self.assertEqual(r, {"status": "pending", "attempt_count": 0, "bridge_requeues": 1})
+        self.assertEqual(ab._batch_snapshot("batch-80")[:2], (2, 1))
+
+    def test_fresh_failure_waits_before_requeue(self):
+        self.add_row(3, tts_status="failed_retryable")
+        self.assertEqual(ab._requeue_failed_tts(80, "batch-80"), 0)
+        self.assertEqual(self.tts()["status"], "failed_retryable")
+
+    def test_after_all_rounds_the_row_is_reported_failed(self):
+        self.add_row(3, tts_status="failed_retryable")
+        self.age(120, bridge_requeues=ab._TTS_REQUEUE_ROUNDS)
+
+        self.assertEqual(ab._requeue_failed_tts(80, "batch-80"), 0)
+        self.assertEqual(ab._batch_snapshot("batch-80")[:2], (1, 1))
+        self.assertEqual(ab._build_report(80, "batch-80")["failed"][0]["stage"], "tts")
+
+    def test_other_batches_are_left_alone(self):
+        self.add_row(3, tts_status="failed_retryable")
+        self.age(120)
+        self.assertEqual(tts_db.requeue_failed_in_batch("batch-khac", 3, 60), 0)
+
+    def test_wait_loop_requeues_but_not_after_cancel(self):
+        ab._save_batch(80, "tok", "batch-80", "FAQ__job80")
+        with patch.object(ab, "_requeue_failed_tts") as rq, \
+                patch.object(ab, "_batch_snapshot", return_value=(1, 1, 1, 0, 0)), \
+                patch.object(ab, "heartbeat", return_value=None), \
+                patch.object(ab, "_early_output_url", return_value=None):
+            self.assertEqual(ab._wait_for_batch(80, "tok", "batch-80", "FAQ__job80")[0], "done")
+            rq.assert_called_once_with(80, "batch-80")
+
+            rq.reset_mock()
+            ab.request_batch_cancel(80)
+            self.assertEqual(ab._wait_for_batch(80, "tok", "batch-80", "FAQ__job80")[0],
+                             "cancel_requested")
+            rq.assert_not_called()
 
 
 if __name__ == "__main__":

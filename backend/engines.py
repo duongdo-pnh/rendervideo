@@ -47,7 +47,7 @@ def unavailable_reason():
 def info():
     reason, missing = unavailable_reason()
     return Wan2Info(
-        available=reason is None, reason=reason, missing=missing,
+        supported=wan2_setup.gpu_supported(), available=reason is None, reason=reason, missing=missing,
         plate_available=wan2_adapter.plate_available(), presets=PRESETS,
         defaults=Wan2Defaults(preset=db.WAN2_DEFAULT_PRESET, seed=db.WAN2_DEFAULT_SEED,
                                keep_background=True, auto_background=True, sharp_hands=True,

@@ -1,0 +1,29 @@
+# Byscom Render backend as a systemd USER service: starts when the machine boots (the package
+# enables "linger" so the user's services start without anyone logging in), serves the API +
+# the web interface on 127.0.0.1:8000, and spawns the workers (queue_worker, tts_worker,
+# akali_bridge, app_updater) like it does when the desktop window starts it.
+# Installed to /usr/lib/systemd/user/ and enabled for every user by the package's postinst;
+# the Condition lines make it a no-op for users who never installed the environment.
+[Unit]
+Description=Byscom Render backend (API, giao diện web, hàng chờ render)
+ConditionPathExists=%h/.local/share/byscom-render/venv/bin/python
+ConditionPathExists=%h/.local/share/byscom-render/backend/run.py
+ConditionPathIsDirectory=%h/.local/share/byscom-render/logs
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/byscom-render
+ExecStart=%h/.local/share/byscom-render/venv/bin/python -m backend.run
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=append:%h/.local/share/byscom-render/logs/backend.log
+StandardError=append:%h/.local/share/byscom-render/logs/backend.log
+# Comes back by itself after a crash, an app update (app_updater.py just stops it) or the
+# desktop window replacing a stale one.
+Restart=always
+RestartSec=3
+# Only the backend: the workers it spawned must outlive it — a render in progress survives a
+# backend restart, exactly as when the window starts the backend (backend/workers.py).
+KillMode=process
+
+[Install]
+WantedBy=default.target

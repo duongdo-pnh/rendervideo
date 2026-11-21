@@ -27,6 +27,7 @@ _envbin = os.path.dirname(sys.executable)
 if _envbin and _envbin not in os.environ.get("PATH", "").split(os.pathsep):
     os.environ["PATH"] = _envbin + os.pathsep + os.environ.get("PATH", "")
 
+import app_updater
 import database as db
 import dashboard_reporter
 import job_files
@@ -647,12 +648,18 @@ def _upload_one(job, is_running):
 def drive_upload_loop(is_running):
     while is_running():
         try:
+            # App sắp tự cập nhật (app_updater.py): không bắt đầu video mới, để nó khởi động
+            # lại được ngay khi video đang đẩy xong. Video còn lại đẩy tiếp sau khi lên bản mới.
+            if app_updater.update_pending():
+                _sleep_while(is_running, DRIVE_POLL_SECONDS)
+                continue
             job = db.next_drive_upload()
             if job is None:
                 _DRIVE_WAKE.wait(DRIVE_POLL_SECONDS)
                 _DRIVE_WAKE.clear()
                 continue
-            _upload_one(job, is_running)
+            with app_updater.drive_uploading():
+                _upload_one(job, is_running)
         except Exception as e:  # never let the upload thread die
             _log(f"drive upload loop error (continuing): {e}")
             _sleep_while(is_running, DRIVE_POLL_SECONDS)
@@ -762,6 +769,12 @@ def main():
                 cleanup_old_os_downloads()
                 cleanup_old_trash()
                 last_cleanup = time.time()
+
+            # App sắp tự cập nhật: không nhận render mới, chờ app_updater khởi động lại
+            # (job vẫn nằm trong hàng chờ, bản mới render tiếp).
+            if app_updater.update_pending():
+                time.sleep(POLL_SECONDS)
+                continue
 
             job = db.claim_next_job()
             if not job:

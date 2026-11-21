@@ -76,33 +76,46 @@ def reload_config(force=False):
     return True
 
 
-def get_provider(name: str = None) -> TTSProvider:
+# Providers whose constructor takes speed=; the others (api, local) ignore a per-job speed.
+_SPEED_PROVIDERS = ("vbee", "ausynclab", "autovoice")
+
+
+def _build(name, speed):
+    kwargs = {"speed": speed} if speed is not None else {}
+    if name == "vbee":
+        from .vbee import VbeeTTS
+        return VbeeTTS(**kwargs)
+    if name == "ausynclab":
+        from .ausynclab import AusynclabTTS
+        return AusynclabTTS(**kwargs)
+    if name == "autovoice":
+        from .autovoice import AutoVoiceTTS
+        return AutoVoiceTTS(**kwargs)
+    if name == "api":
+        from .api_online import ApiOnlineTTS
+        return ApiOnlineTTS()
+    if name == "local":
+        from .local_tts import LocalTTS
+        return LocalTTS()
+    raise ValueError(f"Unknown TTS provider: {name}")
+
+
+def get_provider(name: str = None, speed: float = None) -> TTSProvider:
+    """speed=None -> the machine's TTS_SPEED (env). A per-job speed gets its own cached instance,
+    so one job's speed never leaks into the shared provider other jobs use."""
     reload_config()
     name = (name or DEFAULT_PROVIDER).lower().strip()
-    if name not in _instances:
-        if name == "vbee":
-            from .vbee import VbeeTTS
-            _instances[name] = VbeeTTS()
-        elif name == "ausynclab":
-            from .ausynclab import AusynclabTTS
-            _instances[name] = AusynclabTTS()
-        elif name == "autovoice":
-            from .autovoice import AutoVoiceTTS
-            _instances[name] = AutoVoiceTTS()
-        elif name == "api":
-            from .api_online import ApiOnlineTTS
-            _instances[name] = ApiOnlineTTS()
-        elif name == "local":
-            from .local_tts import LocalTTS
-            _instances[name] = LocalTTS()
-        else:
-            raise ValueError(f"Unknown TTS provider: {name}")
-    return _instances[name]
+    if name not in _SPEED_PROVIDERS:
+        speed = None
+    key = name if speed is None else (name, round(float(speed), 2))
+    if key not in _instances:
+        _instances[key] = _build(name, None if speed is None else round(float(speed), 2))
+    return _instances[key]
 
 
-def synthesize(text, output_path, provider=None, voice=None):
+def synthesize(text, output_path, provider=None, voice=None, speed=None):
     reload_config()
-    return get_provider(provider).synthesize(text, output_path, voice)
+    return get_provider(provider, speed).synthesize(text, output_path, voice)
 
 
 def available_providers():

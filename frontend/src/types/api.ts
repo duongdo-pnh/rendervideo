@@ -278,7 +278,27 @@ export interface Wan2InstallStatus {
   models_gb: number
 }
 
+export interface UpdateStatus {
+  installed?: string | null
+  state: 'idle' | 'available' | 'downloading' | 'waiting' | 'applying' | 'failed' | 'partial' | 'disabled'
+  /** the release this state is about (being downloaded / waited for / failed...) */
+  version?: string | null
+  message?: string | null
+  at?: string | null
+  /** newest .deb in the Drive update folder at the last check */
+  latest?: string | null
+  checked_at?: string | null
+  check_error?: string | null
+  /** automatic updates on (per machine, APP_AUTO_UPDATE in .env) */
+  auto: boolean
+  /** app_updater.py process alive */
+  running: boolean
+  folder_url?: string | null
+}
+
 export interface Wan2Info {
+  /** false = this GPU can never run Wan2 (under ~20 GB VRAM, e.g. RTX 3080 / 3080 Ti): the tab is hidden */
+  supported: boolean
   available: boolean
   reason?: string | null
   missing: string[]

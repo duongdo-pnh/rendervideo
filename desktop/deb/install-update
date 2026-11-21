@@ -1,0 +1,43 @@
+#!/bin/bash
+# Installs a newer byscom-render-desktop .deb as root, for app_updater.py (which runs as the
+# desktop user). Allowed without a password by /etc/sudoers.d/byscom-render-update, which this
+# package's postinst writes for admin users (%sudo / %admin) and for this one command only.
+#
+# The argument is a file the user downloaded, so it is copied somewhere only root can write
+# FIRST and every check runs on that copy: the user cannot swap the file after it was checked.
+# Only this package, only amd64, only a version strictly newer than the installed one.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+LOG=/var/log/byscom-render-update.log
+# Tests run this unprivileged with their own log. Never honoured as root: a caller-chosen path
+# appended to by root could clobber any file (sudo's env_reset drops it anyway).
+if [ "$(id -u)" -ne 0 ] && [ -n "${BYSCOM_UPDATE_LOG:-}" ]; then LOG="$BYSCOM_UPDATE_LOG"; fi
+exec >>"$LOG" 2>&1
+echo "===== $(date '+%F %T') install-update $* (uid ${SUDO_UID:-?})"
+
+src="${1:-}"
+if [[ "$src" != *.deb || ! -f "$src" || -L "$src" ]]; then
+    echo "refused: not a .deb file: $src"; exit 2
+fi
+work="$(mktemp -d /var/tmp/byscom-render-update.XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+chmod 0700 "$work"
+cp -- "$src" "$work/update.deb"
+deb="$work/update.deb"
+
+pkg="$(dpkg-deb -f "$deb" Package)"
+arch="$(dpkg-deb -f "$deb" Architecture)"
+ver="$(dpkg-deb -f "$deb" Version)"
+cur="$(dpkg-query -W -f='${Version}' byscom-render-desktop 2>/dev/null || echo 0)"
+if [ "$pkg" != "byscom-render-desktop" ] || [ "$arch" != "amd64" ]; then
+    echo "refused: package $pkg/$arch"; exit 3
+fi
+if ! dpkg --compare-versions "$ver" gt "$cur"; then
+    echo "refused: $ver is not newer than installed $cur"; exit 4
+fi
+
+echo "installing $ver over $cur"
+# apt-get (not dpkg -i) so a release that adds a dependency still installs; wait for the dpkg
+# lock instead of failing while unattended-upgrades runs.
+apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=900 "$deb"
+echo "installed $ver"

@@ -136,3 +136,10 @@ __pycache__/
 /.environment-ready.tmp
 /engines/
 /.backend_run.pid
+
+# app_updater.py (tự cập nhật từ Drive) — trạng thái lúc chạy trên máy render
+.app_updater.lock
+.update-pending
+.update-state.json
+.update/
+.drive-uploading

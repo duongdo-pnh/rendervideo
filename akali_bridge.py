@@ -18,6 +18,7 @@ import os
 import shutil
 import signal
 import sqlite3
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -27,6 +28,7 @@ import pandas as pd
 import requests
 from dotenv import load_dotenv
 
+import app_updater
 import dashboard_reporter
 import database as db
 import excel_import as xi
@@ -75,15 +77,19 @@ class BridgeFailure(Exception):
 
 # ---------------------------------------------------------------- cấu hình (.env, mục 8)
 
+_ENV_LOCK = threading.Lock()  # luồng resync đọc .env song song với vòng lặp chính
+
+
 def _reload_env_if_changed():
     global _env_mtime
     try:
         mtime = ENV_PATH.stat().st_mtime
     except OSError:
         return
-    if mtime != _env_mtime:
-        load_dotenv(ENV_PATH, override=True)
-        _env_mtime = mtime
+    with _ENV_LOCK:
+        if mtime != _env_mtime:
+            load_dotenv(ENV_PATH, override=True)
+            _env_mtime = mtime
 
 
 def _env(name, default=""):
@@ -116,6 +122,12 @@ def _heartbeat_seconds():
 def _reconcile_seconds():
     """Nhịp đối soát với akali lúc rảnh (mục 3.6 khuyến nghị 5-10 phút)."""
     return float(_env("AKALI_RECONCILE_SECONDS", "300") or 300)
+
+
+def _resync_seconds():
+    """Nhịp hỏi akali có job đã xong nào cần đẩy lại Drive không — chạy ở luồng riêng, kể cả khi
+    đang render, nên một GET nhẹ mỗi phút là đủ để video thiếu lên Drive gần như ngay."""
+    return float(_env("AKALI_RESYNC_SECONDS", "60") or 60)
 
 
 def _workdir():
@@ -519,6 +531,23 @@ def _fill_voice_placeholders(xlsx_path):
 
 # ---------------------------------------------------------------- chuẩn bị + nộp batch (mục 5 bước 6-9)
 
+# akali gửi tts_speed trong 1–2 (bước 0.05, mặc định 1.2): kẹp lại phòng giá trị lạ.
+_TTS_SPEED_RANGE = (1.0, 2.0)
+
+
+def _tts_speed(params):
+    """params.tts_speed -> float đã kẹp trong _TTS_SPEED_RANGE, None nếu thiếu hoặc sai dạng
+    (job cũ: dòng đọc theo TTS_SPEED của máy như trước)."""
+    try:
+        value = float(params.get("tts_speed"))
+    except (TypeError, ValueError):
+        return None
+    if value != value:  # NaN
+        return None
+    lo, hi = _TTS_SPEED_RANGE
+    return round(min(hi, max(lo, value)), 2)
+
+
 def _prepare_and_submit(akali_job_id, folder, params):
     xlsx_path, video_path = _identify_files(folder)
 
@@ -542,9 +571,12 @@ def _prepare_and_submit(akali_job_id, folder, params):
         )
 
     # Bước 8 — đè voice: mọi dòng dùng đúng voice akali chỉ định, bất kể Excel ghi gì.
+    # Cùng tốc độ đọc của job (params.tts_speed); thiếu thì dòng đọc theo TTS_SPEED của máy.
+    tts_speed = _tts_speed(params)
     for r in ready_rows:
         r["tts_provider"] = params.get("tts_provider")
         r["tts_voice"] = params.get("voice_id")
+        r["tts_speed"] = tts_speed
 
     # Bước 9 — ánh xạ cấu hình render cho cả batch.
     render_config = {
@@ -888,14 +920,37 @@ def _abandon_batch(akali_job_id, batch_id, excel_stem, reason):
 
 # ---------------------------------------------------------------- theo dõi tới khi xong (mục 5 bước 10-11)
 
-def _row_finished(tts_status, render_status, job_row):
+# Voice lỗi trong lúc batch còn chạy: bridge đẩy lại dòng đó về hàng chờ TTS, tối đa
+# _TTS_REQUEUE_ROUNDS vòng mỗi dòng, mỗi vòng cách lần lỗi trước ít nhất
+# _TTS_REQUEUE_DELAY giây. Batch chỉ báo xong khi dòng lỗi đã hết vòng.
+_TTS_REQUEUE_ROUNDS = 3
+_TTS_REQUEUE_DELAY = 60
+
+
+def _tts_rounds_left(row):
+    return max(0, _TTS_REQUEUE_ROUNDS - int(row.get("bridge_requeues") or 0))
+
+
+def _requeue_failed_tts(akali_job_id, batch_id):
+    try:
+        n = tts_db.requeue_failed_in_batch(batch_id, _TTS_REQUEUE_ROUNDS, _TTS_REQUEUE_DELAY)
+    except Exception as e:
+        _log(f"job #{akali_job_id}: không đẩy lại được voice lỗi, thử lại nhịp sau — {e}")
+        return 0
+    if n:
+        _log(f"job #{akali_job_id}: đẩy lại {n} dòng tạo voice lỗi vào hàng chờ TTS")
+    return n
+
+
+def _row_finished(tts_status, render_status, job_row, tts_rounds_left=0):
     """True nếu dòng này không còn gì để đợi nữa — thành công (đã có drive_link/
-    drive_error), thất bại hẳn (TTS hết retry, render fail), hoặc đã bị huỷ.
+    drive_error), thất bại hẳn (TTS lỗi và đã hết vòng đẩy lại, render fail), hoặc
+    đã bị huỷ.
 
     'cancelled' phải nằm ở đây: thiếu nó thì một dòng bị huỷ khiến finished < total
     vĩnh viễn, bridge treo trên batch đó cho tới khi mất lease."""
     if tts_status in ("failed_permanent", "failed_retryable"):
-        return True
+        return tts_rounds_left <= 0
     if render_status in ("failed", "cancelled"):
         return True
     if render_status == "done":
@@ -918,7 +973,7 @@ def _batch_snapshot(batch_id):
         job_row = db.get_job(r["render_job_id"]) if r.get("render_job_id") else None
         if job_row and job_row.get("drive_link"):
             uploaded += 1
-        if _row_finished(r["tts_status"], r["render_status"], job_row):
+        if _row_finished(r["tts_status"], r["render_status"], job_row, _tts_rounds_left(r)):
             finished += 1
             if r["render_status"] == "done":
                 succeeded += 1
@@ -963,6 +1018,8 @@ def _wait_for_batch(akali_job_id, claim_token, batch_id, excel_stem):
     """
     next_heartbeat = 0.0
     while _RUNNING:
+        if not _batch_cancel_requested(akali_job_id):
+            _requeue_failed_tts(akali_job_id, batch_id)
         total, finished, succeeded, cancelled, uploaded = _batch_snapshot(batch_id)
         # Nhánh U (mục 4.2) — có người bấm huỷ ở phía máy render. Kiểm cờ TRƯỚC
         # heartbeat để không báo tiến độ cho một batch vừa bị huỷ.
@@ -1225,6 +1282,10 @@ def _resync_one(job):
     if batch is None:
         report_resync(akali_job_id, "unavailable", error="máy render không còn dữ liệu batch của job này")
         return
+    if batch["status"] == "running":
+        # Job lại đang chạy trên máy này (akali giao lại): vòng chờ batch tự đẩy Drive và
+        # /complete sẽ xoá yêu cầu. Để yên, không báo gì.
+        return
     # Chỉ video đã render xong mà chưa có trên Drive. Dòng render hỏng thì không có gì
     # để đẩy — phần đó phải "Chạy lại". Dòng đã có drive_link thì không đẩy lại (ra video trùng).
     missing = [r for r in _batch_render_jobs(batch)
@@ -1281,6 +1342,26 @@ def _resync():
                 _log(f"resync job #{job.get('id')}: không báo được failed — {e2}")
 
 
+def _sleep_running(seconds):
+    deadline = time.monotonic() + seconds
+    while _RUNNING and time.monotonic() < deadline:
+        time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+
+
+def _resync_loop():
+    """Luồng riêng cho đồng bộ lại Drive (docs/doi-chieu-drive.md mục 5.1), chạy SONG SONG với
+    batch đang render: máy nhận job 24/24 thì vòng lặp chính không bao giờ rảnh, video thiếu của
+    job đã xong sẽ không bao giờ được đẩy lại. Resync không cần lease (akali rào bằng worker_id)
+    và không đụng GPU: chỉ đưa video lên đầu hàng chờ Drive của queue_worker (đẩy từng cái một,
+    không trùng) rồi chờ — vòng lặp chính vẫn heartbeat batch của nó như thường."""
+    while _RUNNING:
+        try:
+            _resync()
+        except Exception as e:
+            _log(f"resync lỗi (thử lại nhịp sau): {e}")
+        _sleep_running(_resync_seconds())
+
+
 # ---------------------------------------------------------------- single-instance lock (giống queue_worker.py)
 
 def _acquire_worker_lock():
@@ -1331,7 +1412,8 @@ def main():
     # Bước 0 (mục 6) — đối soát TRƯỚC khi claim, rồi mới nối lại batch còn dở.
     # Thứ tự này quan trọng: đối soát dọn sạch những batch akali không còn công
     # nhận, để _resume_pending_batches() không đi heartbeat đúng mấy job đó.
-    next_reconcile = next_resync = 0.0
+    threading.Thread(target=_resync_loop, name="akali-resync", daemon=True).start()
+    next_reconcile = 0.0
     while _RUNNING:
         try:
             if time.monotonic() >= next_reconcile:
@@ -1348,19 +1430,15 @@ def main():
                     time.sleep(_poll_seconds())
                 continue
 
-            # Đồng bộ lại Drive (docs/doi-chieu-drive.md mục 5.1): cùng nhịp đối soát, và CHỈ
-            # khi không ôm batch nào — resync chờ hàng chờ Drive tới 25 phút, lâu gần bằng
-            # lease 30 phút của một batch đang chạy. Lỗi resync không chặn việc claim.
-            if time.monotonic() >= next_resync:
-                next_resync = time.monotonic() + _reconcile_seconds()
-                try:
-                    _resync()
-                except Exception as e:
-                    _log(f"resync lỗi (thử lại nhịp sau): {e}")
-
             # Bước 1 — rảnh? Máy 1 GPU, đừng claim khi queue_worker đang render job
             # tay (mục 8.5: claim bấm giờ lease ngay, xếp hàng chờ là cháy lease).
             if db.worker_busy():
+                time.sleep(_poll_seconds())
+                continue
+
+            # Máy sắp tự cập nhật (app_updater.py) và đã ngừng nhận render: claim lúc này
+            # thì job nằm chờ tới khi khởi động lại xong, tốn lease vô ích.
+            if app_updater.update_pending():
                 time.sleep(_poll_seconds())
                 continue
 

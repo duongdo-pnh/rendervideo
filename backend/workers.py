@@ -41,6 +41,7 @@ _kill_stale_worker() below.
 import os
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -51,7 +52,8 @@ LOGS_DIR = ROOT / "logs"
 
 _PASSTHROUGH_ENV_VARS = ("HOME", "LANG", "LC_ALL", "TZ", "USER")
 
-_WORKER_SCRIPTS = ("queue_worker.py", "tts_worker.py", "akali_bridge.py")
+# app_updater.py: tự cập nhật app từ thư mục Drive công khai (tự tắt trong bản git checkout).
+_WORKER_SCRIPTS = ("queue_worker.py", "tts_worker.py", "akali_bridge.py", "app_updater.py")
 
 
 def _clean_env() -> dict:
@@ -68,7 +70,7 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
-def _kill_stale_worker(script: str) -> None:
+def _kill_stale_worker(script: str):
     """If `script`'s currently-running instance (flock PID recorded in its
     lock file, written by its own _acquire_worker_lock()) acquired that lock
     before the app's source was last refreshed, it's running code from
@@ -84,6 +86,13 @@ def _kill_stale_worker(script: str) -> None:
     tree's last-refreshed marker instead of one file catches that case. In a
     dev checkout (no .bundled-version, never extracted from a bundle) this
     is always a no-op, which is correct — nothing to compare against.
+
+    Returns the stale pid when it is STILL running after the grace period, else None.
+    SIGTERM only asks: queue_worker finishes the render it is on (can be an hour+),
+    tts_worker its current TTS call. Spawning the new one right away is useless then —
+    it finds the lock still held and exits, and once the old one finally quits nothing
+    is left running the queue (why a manual .deb install used to need a reboot).
+    start_all() hands such a pid to _spawn_after_exit() instead.
     """
     lock_path = ROOT / f".{script[:-3]}.lock"
     version_marker = ROOT / ".bundled-version"
@@ -93,16 +102,44 @@ def _kill_stale_worker(script: str) -> None:
     except (FileNotFoundError, ValueError, OSError):
         return
     if not stale or not _pid_alive(pid):
-        return
+        return None
     print(f"[workers] {script} pid={pid} predates the current source — sending SIGTERM")
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
-        return
+        return None
     for _ in range(10):
         time.sleep(0.5)
         if not _pid_alive(pid):
-            break
+            return None
+    return pid
+
+
+def _spawn_after_exit(script: str, pid: int, poll_seconds: float = 5.0) -> None:
+    """Wait (however long its current job takes) for the stale `script` to exit, then
+    start the fresh one — the queue never ends up with no worker at all."""
+    print(f"[workers] {script} pid={pid} is finishing its current job — new code starts after it")
+    while _pid_alive(pid):
+        time.sleep(poll_seconds)
+    _replace(script)
+
+
+def _replace(script: str) -> None:
+    if script == "queue_worker.py":
+        # The resident MuseTalk/Wan2 servers outlive queue_worker and still run the old
+        # code: stop them (only when idle) so the next job starts them fresh.
+        import app_updater
+
+        app_updater.stop_engine_servers()
+    _spawn(script)
+
+
+def _was_stale(script: str) -> bool:
+    """The source was refreshed after `script`'s running instance took its lock."""
+    try:
+        return (ROOT / ".bundled-version").stat().st_mtime > (ROOT / f".{script[:-3]}.lock").stat().st_mtime
+    except OSError:
+        return False
 
 
 def _spawn(script: str) -> None:
@@ -161,13 +198,50 @@ def start_all() -> None:
         _ensure_pkg_resources(python)
 
     for script in _WORKER_SCRIPTS:
-        _kill_stale_worker(script)
-        _spawn(script)
+        stale = _was_stale(script)
+        still_running = _kill_stale_worker(script)
+        if still_running:
+            threading.Thread(target=_spawn_after_exit, args=(script, still_running), daemon=True,
+                             name=f"replace-{script}").start()
+        elif stale:
+            _replace(script)
+        else:
+            _spawn(script)
+
+    ensure_boot_start()
 
     # An update ships wan2/ but not its venvs/models: install them in the background when
     # this machine can run Wan2 (no-op once installed, or on GPUs under ~20 GB).
     import wan2_setup
     wan2_setup.auto_start()
+
+
+BOOT_UNIT = Path("/usr/lib/systemd/user/byscom-render-backend.service")
+
+
+def ensure_boot_start() -> None:
+    """Make the backend start at boot, before anyone logs in: the package installs + enables the
+    systemd user service (desktop/deb/byscom-render-backend.service), but a user service only
+    starts at boot when the user has "linger". The package turns it on for whoever installs it;
+    this catches the rest. Allowed without a password for a user at the machine (polkit
+    set-self-linger), and a no-op once on. Packaged installs only — never on a dev checkout."""
+    if not BOOT_UNIT.is_file() or (ROOT / ".git").exists() or not (ROOT / ".bundled-version").exists():
+        return
+    user = os.environ.get("USER") or ""
+    try:
+        out = subprocess.run(["loginctl", "show-user", user, "-p", "Linger", "--value"],
+                             capture_output=True, text=True, timeout=10)
+        if out.stdout.strip() == "yes":
+            return
+        done = subprocess.run(["loginctl", "enable-linger", user], capture_output=True, text=True,
+                              timeout=10, stdin=subprocess.DEVNULL)
+        if done.returncode == 0:
+            print(f"[workers] linger on for {user}: the backend now starts at boot")
+        else:
+            print(f"[workers] could not turn on linger ({done.stderr.strip()}) — the backend starts at "
+                  f"login instead of boot; an admin can run: sudo loginctl enable-linger {user}")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"[workers] linger check skipped: {e}")
 
 
 def spawn_akali_bridge() -> None:

@@ -271,6 +271,13 @@ class ApiTests(_TempDb):
         self.assertEqual(info["defaults"]["preset"], "natural")
         self.assertEqual(db.WAN2_PRESETS, ("fast", "balanced", "natural", "natural_light"))
 
+    def test_info_says_whether_this_gpu_can_ever_run_wan2(self):
+        import gpu_info
+
+        for gib, supported in ((10.0, False), (12.0, False), (0.0, False), (24.0, True)):
+            with patch.object(gpu_info, "gpu_total_gib", return_value=gib):
+                self.assertIs(self.client.get("/api/engines/wan2").json()["supported"], supported, gib)
+
     def test_plates_list_lookup_and_delete(self):
         from PIL import ImageOps
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { Images, Wand2 } from 'lucide-react'
 import { Card } from '../../components/Card'
 import { Spinner } from '../../components/Spinner'
@@ -31,7 +31,10 @@ export default function AnimatePage() {
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Không tải được thông tin Wan2.'))
   // Once usable the form takes over; until then follow the background install every 5s.
-  usePolling(load, 5_000, !info?.available)
+  usePolling(load, 5_000, !info?.available && info?.supported !== false)
+
+  // GPU too small for Wan2 (RTX 3080 / 3080 Ti): the menu hides this page, an old link lands back home.
+  if (info && info.supported === false) return <Navigate to="/" replace />
 
   return (
     <div className="flex h-full flex-col">

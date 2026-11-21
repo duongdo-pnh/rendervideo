@@ -173,7 +173,8 @@ def _process(job):
     try:
         with _hard_timeout(JOB_TIMEOUT, f"TTS job #{job['id']}"):
             factory.synthesize(text=job["text"], output_path=audio_path,
-                               provider=provider, voice=job["voice_id"])
+                               provider=provider, voice=job["voice_id"],
+                               speed=job.get("tts_speed"))
         if not os.path.exists(audio_path) or os.path.getsize(audio_path) == 0:
             raise RuntimeError("TTS không tạo được file audio.")
         duration = _validate_tts_audio(job, audio_path)

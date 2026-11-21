@@ -1,13 +1,15 @@
 import { useSearchParams } from 'react-router-dom'
-import { AudioLines, LayoutDashboard, PlugZap } from 'lucide-react'
+import { AudioLines, CloudDownload, LayoutDashboard, PlugZap } from 'lucide-react'
 import { TtsConfigTab } from './TtsConfigTab'
 import { DashboardFleetTab } from './DashboardFleetTab'
 import { AkaliTab } from './AkaliTab'
+import { UpdateTab } from './UpdateTab'
 
 const TABS = [
   { key: 'tts', label: 'Cấu hình TTS', icon: AudioLines },
   { key: 'dashboard', label: 'Dashboard Fleet', icon: LayoutDashboard },
   { key: 'akali', label: 'Kết nối akali', icon: PlugZap },
+  { key: 'update', label: 'Cập nhật', icon: CloudDownload },
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
@@ -41,6 +43,7 @@ export default function SettingsPage() {
         {tab === 'tts' && <TtsConfigTab />}
         {tab === 'dashboard' && <DashboardFleetTab />}
         {tab === 'akali' && <AkaliTab />}
+        {tab === 'update' && <UpdateTab />}
       </div>
     </div>
   )

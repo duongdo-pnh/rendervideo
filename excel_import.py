@@ -524,7 +524,7 @@ def submit_jobs(rows, shopee_item_id=None, progress=None, batch_id=None, excel_p
                              row["product"], row["video_path"], row["video_type"],
                              row["question_type"], render_config=rc_json,
                              keyword=row.get("keyword"), question_text=row.get("question_text"),
-                             other_key=row.get("other_key"))
+                             other_key=row.get("other_key"), tts_speed=row.get("tts_speed"))
         enqueued.append({"tts_id": tid, "row": row["row"], "text": row["text"][:40]})
         if progress:
             progress(n, len(rows), f"Enqueue {n}/{len(rows)}")

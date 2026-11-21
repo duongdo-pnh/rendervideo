@@ -125,7 +125,7 @@ Kỳ vọng có: `--guidance --steps --seed --enhance_mouth --enhance_region
 
 Bridge cần **6 endpoint** này, không phải đọc source akali.
 
-- Base URL: `https://api-chat-private.io.vn`
+- Base URL: `https://bys119.ddns.net`
 - Xác thực: `Authorization: Bearer <WORKER_API_KEY>` cho **mọi** request
 
 > **Chỉ `/api/worker/*` mở ra Internet.** nginx cố tình không expose
@@ -148,8 +148,15 @@ Hai endpoint in đậm là phần chữa lỗi lệch trạng thái — xem mụ
 
 ```
 POST /api/worker/claim
-{"worker_id": "render-01"}
+{"worker_id": "render-01", "engines": ["musetalk", "latentsync", "wan2"]}
 ```
+
+`engines` = các engine máy **chạy được ngay lúc này** (đủ VRAM, đã cài xong model),
+gửi ở mọi lần claim. akali chỉ giao job có `params.engine` nằm trong danh sách này,
+**cộng thêm** `blocked_engines` / `deferred_engines` admin đặt ở tab Phân nhóm.
+Không gửi `engines` (bridge bản cũ) = coi như `["musetalk", "latentsync"]`, không bao
+giờ nhận `wan2`. `[]` = không nhận gì (`204`). Job thiếu `params.engine` coi là
+`musetalk`. Chi tiết job `wan2`: `doc/akali-api-mk.md` và `doc/akali-api-update.md` (đổi từ `fun5b` ở app v1.3.7).
 
 `204 No Content` = chưa có việc, ngủ rồi thử lại.
 `200` = nhận job:
@@ -174,7 +181,8 @@ POST /api/worker/claim
     "enhance_mouth": 1,
     "enhance_region": "mouth",
     "tts_provider": "autovoice",
-    "voice_id": "pv-f940f724-49c9-4b0c-8096-c4f10e27c5db"
+    "voice_id": "pv-f940f724-49c9-4b0c-8096-c4f10e27c5db",
+    "tts_speed": 1.2
   }
 }
 ```
@@ -189,8 +197,17 @@ nhóm sẽ luôn nhận `204` dù hàng chờ có việc — không phải lỗi
 
 ```
 POST /api/worker/jobs/<id>/heartbeat
-{"claim_token": "...", "progress": 40}
+{"claim_token": "...", "progress": 40, "output_url": "https://drive.google.com/drive/folders/YYYY"}
 ```
+
+`output_url` ở đây **tuỳ chọn** — khác với `/complete` (mục 3.3) là **không cần
+đợi hết batch**. Gửi field này ngay khi biết được link thư mục Drive (thường là
+ngay sau khi dòng đầu tiên upload xong — `ensure_folder()` cùng `<stem>` luôn trả
+về đúng một folder_id cho cả batch, gọi sớm hay muộn không khác gì nhau). akali
+ghi `output_url` này vào job **nhưng không đổi `status`** — dashboard hiện link
+"Mở" ngay cả khi job còn "Đang chạy", người dùng xem được video đã xong mà
+không phải đợi cả batch render hết. Không gửi field này thì giữ hành vi cũ
+(output_url chỉ có ở `/complete`).
 
 `409` = **job không còn là của máy này nữa**. Dừng ngay, không thử lại, không
 gọi `/complete` hay `/fail` nữa. Đây **không phải lỗi tạm thời** — heartbeat lại
@@ -224,6 +241,11 @@ POST /api/worker/jobs/<id>/complete
 ```
 
 `output_url` là **link thư mục** chứa toàn bộ video của batch.
+
+Tuỳ chọn: gửi kèm `report` (kết quả từng dòng: dòng nào hỏng, ở bước nào, lỗi gì) để
+dashboard nói được **vì sao** thiếu video. Xem
+[doc/doi-chieu-video.md](doc/doi-chieu-video.md) mục 4. Không gửi thì akali tự đối
+chiếu số video với số dòng Excel lúc nạp, và đọc Excel kết quả để biết dòng nào hỏng.
 
 Job đã bị huỷ thì `/complete` trả `409 reason=canceled` và **không ghi nhận kết
 quả** — akali không để một kết quả về muộn lật ngược lệnh huỷ của người dùng.
@@ -396,6 +418,8 @@ quyết định, một giọng cho cả batch. Xem mục 6 bước 8.
  8. đè voice         → mọi dòng
  9. submit_jobs(rows, batch_id, excel_path, render_config)
 10. heartbeat 60s    → progress = dòng xong / tổng dòng
+                       kèm output_url (mục 3.2) NGAY KHI biết folder_id —
+                       không đợi hết batch, dòng nào xong trước báo link trước
                        409 reason=canceled → nhánh H
 11. phát hiện xong   → mọi dòng done/failed VÀ đã có drive_link/drive_error
 12. export_results   → upload Excel kết quả lên cùng thư mục
@@ -430,6 +454,27 @@ for r in rows:
 
 `submit_jobs` đọc hai khoá này từ dict nên **không cần sửa `excel_import.py`**.
 
+#### Tốc độ đọc — `params.tts_speed` (mới, cần bridge làm thêm)
+
+Người nạp job chọn tốc độ đọc trên dashboard: nút chọn nhanh `1`, `1.2`, `1.5`,
+`1.75`, `2` hoặc kéo thanh trượt tự do (bước 0.05). akali gửi `tts_speed` là
+**số thực trong khoảng 1–2, làm tròn 2 chữ số**, mặc định `1.2` (trùng
+`TTS_SPEED` mặc định của máy, nên job không chỉnh gì vẫn đọc như cũ).
+
+Hiện rendervideo chỉ có **một** tốc độ chung cho cả máy (`TTS_SPEED` /
+`VBEE_SPEED` / `AUSYNCLAB_SPEED` / `AUTOVOICE_SPEED` trong `tts_config.py`) và
+`factory.synthesize()` không nhận `speed`. Để mỗi job đọc đúng tốc độ của nó,
+bridge cần:
+
+1. Lưu `tts_speed` theo từng dòng TTS (ví dụ `r["tts_speed"] = params.get("tts_speed")`
+   ở bước 8, kèm cột trong `tts_jobs`).
+2. `tts_worker` truyền tốc độ đó vào client TTS (`VbeeTTS(speed=...)`,
+   `AusyncLabTTS(speed=...)`, `AutoVoiceTTS(speed=...)` đều đã nhận tham số `speed`).
+3. Thiếu khoá `tts_speed` (job cũ, hoặc job wan2) → giữ hành vi cũ, dùng `TTS_SPEED` của máy.
+
+AusyncLab tự kẹp tốc độ về 0.75–1.25 (`ausynclab.py::_speed_value`), nên chọn
+trên 1.25 với giọng AusyncLab vẫn ra 1.25 — dashboard đã báo trước cho người nạp.
+
 ### Bước 9 — ánh xạ cấu hình
 
 | `params` từ akali | khoá `render_config` |
@@ -444,11 +489,12 @@ for r in rows:
 | `input_type` | `input_type` |
 | `engine` | xem mục 8.1 |
 | `tts_provider`, `voice_id` | **không** qua đây — đè vào `rows` ở bước 8 |
+| `tts_speed` | **không** qua đây — tốc độ TTS từng dòng, xem bước 8 |
 
 Người dùng **không còn chỉnh tay** các tham số này trên dashboard: form chỉ hỏi
 engine, kiểu đầu vào (người thật / video AI), độ phân giải model và giọng đọc;
 `guidance`, `steps`, `seed`, `enhance_mouth` được suy ra tự động. Nhưng `params`
-gửi xuống vẫn đủ 11 khoá như cũ — bridge không phải đổi gì.
+gửi xuống đủ 11 khoá như cũ, cộng thêm `tts_speed` (bước 8).
 
 ### Bước 11 — vì sao phải đợi `drive_link`
 
@@ -582,7 +628,7 @@ máy có **cùng nhóm** với người tạo job không.
 Biến môi trường cho bridge:
 
 ```bash
-AKALI_URL=https://api-chat-private.io.vn
+AKALI_URL=https://bys119.ddns.net
 AKALI_WORKER_KEY=<WORKER_API_KEY của akali>
 AKALI_WORKER_ID=render-01
 AKALI_POLL_SECONDS=10
@@ -615,6 +661,7 @@ Mỗi giai đoạn chạy thật được, không phải chờ xong hết mới 
 **Giai đoạn 2 — dựng batch và giữ nhịp**
 - [ ] `tts_jobs` có đủ số dòng của Excel
 - [ ] Mọi dòng dùng đúng `voice_id` akali gửi, kể cả dòng Excel có ghi voice khác
+- [ ] Job nạp với `tts_speed` 1.5 ra giọng đọc nhanh hơn job 1.2; job không có khoá này đọc theo `TTS_SPEED` của máy
 - [ ] Tiến độ trên dashboard nhích dần
 - [ ] Tắt bridge giữa chừng rồi bật lại → nối tiếp đúng batch cũ, không dựng batch mới
 
@@ -648,7 +695,7 @@ Mỗi giai đoạn chạy thật được, không phải chờ xong hết mới 
 
 ### Phía akali — đã kiểm chứng trực tiếp trên hệ thống đang chạy
 
-- [x] 6 endpoint hoạt động, chạy thật qua `https://api-chat-private.io.vn`
+- [x] 6 endpoint hoạt động, chạy thật qua `https://bys119.ddns.net`
 - [x] Huỷ trên dashboard → `/heartbeat` và `/complete` đều trả
       `409 reason=canceled`; kết quả về muộn **không ghi đè** được lệnh huỷ
 - [x] `POST /jobs/<id>/cancel` → job về `canceled` kèm lý do, không giao lại máy
@@ -686,6 +733,9 @@ heartbeat ngày 21/09.
 - [ ] Huỷ ở máy render → gọi **`/cancel`** (mục 3.5), bỏ hẳn cách dùng `/fail`
 - [ ] Thêm bước đối soát lúc khởi động (**mục 3.6**), chạy trước khi claim
 - [ ] Chỉ heartbeat hàng `akali_batches.status = 'running'` (mục 7)
+- [ ] Gửi `output_url` trong `/heartbeat` (mục 3.2) ngay khi biết `folder_id` —
+      hiện bridge chỉ báo link ở bước 13 (`/complete`), tức người dùng phải đợi
+      hết cả batch mới xem được video dù dòng đầu đã render xong từ lâu
 - [ ] Nghiệm thu theo **giai đoạn 4** ở mục 10
 
 Source bridge không có trong repo này — ai sửa phải làm trên máy render.

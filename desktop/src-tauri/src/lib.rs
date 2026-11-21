@@ -42,6 +42,11 @@ const BACKEND_PORT: u16 = 8000;
 const BUNDLED_VERSION_MARKER: &str = ".bundled-version";
 const BACKEND_PID_FILE: &str = ".backend_run.pid";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+/// systemd user service the package installs (desktop/deb/byscom-render-backend.service): it
+/// starts the backend at boot, without this window. When present, the window asks systemd to
+/// start it instead of spawning its own copy, so there is only ever one backend on the port.
+const BOOT_UNIT: &str = "byscom-render-backend.service";
+const BOOT_UNIT_FILE: &str = "/usr/lib/systemd/user/byscom-render-backend.service";
 
 fn install_dir() -> PathBuf {
     // Matches env_path.py / job_files.py's convention for the packaged app.
@@ -52,6 +57,38 @@ fn install_dir() -> PathBuf {
 
 fn log_line(msg: &str) {
     println!("[byscom-render-desktop] {msg}");
+}
+
+fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = text.trim().split('.').map(|p| p.parse::<u64>());
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(a)), Some(Ok(b)), Some(Ok(c)), None) => Some((a, b, c)),
+        _ => None,
+    }
+}
+
+/// True when the bundle should be extracted over what is installed: nothing (or something
+/// unreadable) is installed, or the bundle's version is strictly newer.
+fn bundle_is_newer(bundled: &str, installed: &str) -> bool {
+    match (parse_version(bundled), parse_version(installed)) {
+        (Some(b), Some(i)) => b > i,
+        (_, None) => true,
+        (None, Some(_)) => bundled.trim() != installed.trim(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bundle_is_newer;
+
+    #[test]
+    fn only_a_newer_bundle_is_extracted() {
+        assert!(bundle_is_newer("1.4.1", "1.4.0"));
+        assert!(bundle_is_newer("1.10.0", "1.9.9"));
+        assert!(bundle_is_newer("1.4.1", ""));
+        assert!(!bundle_is_newer("1.4.1", "1.4.1"));
+        assert!(!bundle_is_newer("1.4.1", "1.4.3")); // auto-updated past this shell
+    }
 }
 
 /// Extract the bundled source tarball over `install_dir` if it's missing or the
@@ -70,9 +107,15 @@ fn ensure_source(app: &tauri::AppHandle, target: &Path) -> Result<(), String> {
     let bundled_version = app.package_info().version.to_string();
     let installed_version = std::fs::read_to_string(&marker).unwrap_or_default();
 
-    if installed_version.trim() == bundled_version && target.join("backend").is_dir() {
+    // app_updater.py may have moved the source past this shell's bundle (it pulls newer .deb
+    // releases from Drive and extracts only their source). Re-extracting an OLDER bundle here
+    // would silently downgrade the machine on every launch, so only a newer bundle wins.
+    if target.join("backend").is_dir()
+        && !bundle_is_newer(&bundled_version, installed_version.trim())
+    {
         log_line(&format!(
-            "source up to date (v{bundled_version}), skipping extract"
+            "source up to date (installed v{}, bundle v{bundled_version}), skipping extract",
+            installed_version.trim()
         ));
         return Ok(());
     }
@@ -119,6 +162,10 @@ fn spawn_backend(install_dir: &Path) -> Result<(), String> {
         .try_clone()
         .map_err(|e| format!("clone log handle: {e}"))?;
 
+    if start_service() {
+        log_line(&format!("started {BOOT_UNIT} (log: {})", log_path.display()));
+        return Ok(());
+    }
     log_line(&format!(
         "spawning backend.run (log: {})",
         log_path.display()
@@ -135,6 +182,37 @@ fn spawn_backend(install_dir: &Path) -> Result<(), String> {
     // Deliberately not tracking this child: it (and the workers it spawns via
     // backend/workers.py) must keep running after this process exits.
     Ok(())
+}
+
+/// `systemctl --user start` the boot service; true once it is running. False (fall back to
+/// spawning directly) when the package's unit is missing, systemd is unavailable, or the unit
+/// skipped itself (its Condition lines: environment not installed yet).
+fn start_service() -> bool {
+    if !Path::new(BOOT_UNIT_FILE).is_file() {
+        return false;
+    }
+    let started = Command::new("systemctl")
+        .args(["--user", "start", BOOT_UNIT])
+        .stdin(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !started {
+        return false;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        let state = Command::new("systemctl")
+            .args(["--user", "is-active", BOOT_UNIT])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        if state == "active" || state == "activating" {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    false
 }
 
 /// If a backend.run from BEFORE the last ensure_source() refresh is still listening
@@ -288,9 +366,48 @@ async fn start_environment(app: tauri::AppHandle, install: bool) -> Result<Strin
     result
 }
 
+/// After app_updater.py installs a newer .deb (install-update, as root), dpkg has replaced
+/// /usr/bin/byscom-render-desktop by rename: this process keeps running the old, now deleted
+/// binary — the kernel shows that as "<path> (deleted)" in /proc/self/exe. Start the new binary
+/// and quit, so the window (and anything that changed in the shell) is on the new release
+/// without anyone reopening the app. The updater has already switched the source and restarted
+/// the backend by then, so the new instance just reconnects to it (ensure_source sees the
+/// installed source is not older than its bundle, kill_stale_backend sees a fresh backend).
+fn watch_for_replaced_binary(app: tauri::AppHandle) {
+    loop {
+        std::thread::sleep(Duration::from_secs(30));
+        let exe = match std::fs::read_link("/proc/self/exe") {
+            Ok(path) => path.to_string_lossy().into_owned(),
+            Err(_) => continue,
+        };
+        let Some(path) = exe.strip_suffix(" (deleted)").map(PathBuf::from) else {
+            continue;
+        };
+        // dpkg may still be unpacking the rest of the package; never interrupt a first-run
+        // install either (start_environment is running setup.sh).
+        std::thread::sleep(Duration::from_secs(20));
+        if STARTING.load(Ordering::SeqCst) || !path.is_file() {
+            continue;
+        }
+        log_line(&format!("{} was replaced by an update — restarting the window", path.display()));
+        match Command::new(&path).stdin(Stdio::null()).spawn() {
+            Ok(_) => {
+                app.exit(0);
+                return;
+            }
+            Err(e) => log_line(&format!("could not start the updated binary: {e}")),
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_for_replaced_binary(handle));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             start_environment,
             get_install_progress

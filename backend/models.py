@@ -110,7 +110,29 @@ class Wan2InstallStatus(BaseModel):
     models_gb: float
 
 
+class UpdateStatus(BaseModel):
+    """app_updater.status(): state = idle | available | downloading | waiting | applying | failed |
+    partial | disabled."""
+    installed: Optional[str] = None
+    state: str
+    version: Optional[str] = None
+    message: Optional[str] = None
+    at: Optional[str] = None
+    latest: Optional[str] = None        # bản cao nhất trong thư mục Drive (lần đọc gần nhất)
+    checked_at: Optional[str] = None
+    check_error: Optional[str] = None
+    auto: bool = True
+    running: bool = False               # tiến trình app_updater.py đang chạy
+    folder_url: Optional[str] = None
+
+
+class UpdateSettings(BaseModel):
+    auto: bool
+
+
 class Wan2Info(BaseModel):
+    # False = this GPU can never run Wan2 (under ~20 GB VRAM, e.g. RTX 3080 / 3080 Ti): the UI hides the tab
+    supported: bool = True
     available: bool
     reason: Optional[str] = None
     missing: list[str] = []

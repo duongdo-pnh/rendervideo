@@ -16,6 +16,9 @@ class RowFinishedTests(unittest.TestCase):
         self.assertTrue(ab._row_finished("failed_permanent", None, None))
         self.assertTrue(ab._row_finished("failed_retryable", None, None))
 
+    def test_tts_failure_with_requeue_rounds_left_is_not_finished(self):
+        self.assertFalse(ab._row_finished("failed_permanent", None, None, tts_rounds_left=1))
+
     def test_render_failed_is_finished(self):
         self.assertTrue(ab._row_finished("done", "failed", None))
 
@@ -329,6 +332,7 @@ class EarlyOutputUrlTests(unittest.TestCase):
             sent.append(output_url)
 
         with patch.object(ab, "_batch_snapshot", side_effect=lambda _b: next(snapshots)), \
+                patch.object(ab, "_requeue_failed_tts"), \
                 patch.object(ab, "heartbeat", side_effect=fake_heartbeat), \
                 patch.object(ab, "_heartbeat_seconds", return_value=0), \
                 patch.object(ab, "_batch_folder_url", return_value="https://d/folders/F"), \

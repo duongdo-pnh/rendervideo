@@ -1,0 +1,39 @@
+#!/bin/sh
+# 1. Lets admin users run ONLY the updater helper as root without a password, so app_updater.py
+#    can install newer releases of this package by itself (see install-update).
+# 2. Starts the backend at boot: enables the systemd user service for every user and turns on
+#    "linger" for the user installing the package, so it starts without anyone logging in.
+set -e
+HELPER=/usr/lib/byscom-render-desktop/install-update
+RULE=/etc/sudoers.d/byscom-render-update
+UNIT=byscom-render-backend.service
+
+if [ "$1" = "configure" ] && [ -f "$HELPER" ]; then
+    chown root:root "$HELPER"
+    chmod 0755 "$HELPER"
+    tmp="$(mktemp)"
+    printf '%s\n' \
+        "# Written by byscom-render-desktop: app self-update (install a newer .deb of this app only)." \
+        "%sudo ALL=(root) NOPASSWD: $HELPER" \
+        "%admin ALL=(root) NOPASSWD: $HELPER" > "$tmp"
+    # A broken sudoers file breaks sudo for the whole machine: install only what visudo accepts.
+    if visudo -cf "$tmp" >/dev/null 2>&1; then
+        install -o root -g root -m 0440 "$tmp" "$RULE"
+    fi
+    rm -f "$tmp"
+fi
+
+if [ "$1" = "configure" ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --global enable "$UNIT" >/dev/null 2>&1 || true
+    # Who is installing: sudo apt/dpkg (SUDO_USER), the desktop software center (PKEXEC_UID),
+    # or app_updater.py through install-update (sudo again). The app also enables linger for
+    # itself at start (backend/workers.py), so a missed user here is caught on first launch.
+    user="${SUDO_USER:-}"
+    if [ -z "$user" ] && [ -n "${PKEXEC_UID:-}" ]; then
+        user="$(getent passwd "$PKEXEC_UID" | cut -d: -f1)"
+    fi
+    if [ -n "$user" ] && [ "$user" != "root" ]; then
+        loginctl enable-linger "$user" >/dev/null 2>&1 || true
+    fi
+fi
+exit 0
