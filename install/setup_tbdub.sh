@@ -51,11 +51,12 @@ if [ $rc -ne 0 ]; then result failed "$REASON"; echo "$REASON" >&2; exit 1; fi
 echo "$REASON"
 
 progress 2 "Chuẩn bị uv và Python $PY_VERSION"
-UV="$(command -v uv || true)"
-if [ -z "$UV" ] && [ -x "$HOME/.local/bin/uv" ]; then UV="$HOME/.local/bin/uv"; fi
-if [ -z "$UV" ]; then  # fleet machines: a pinned uv inside the app's main venv
-    [ -x "$ROOT/venv/bin/uv" ] || "$ROOT/venv/bin/pip" install "uv==0.13.0"
-    UV="$ROOT/venv/bin/uv"
+# Always the pinned uv inside the app's main venv: an older uv already on the machine (0.12.1 seen) has no
+# download for the pinned Python and fails here.
+UV_VERSION="0.13.0"
+UV="$ROOT/venv/bin/uv"
+if ! [ -x "$UV" ] || [ "$("$UV" --version 2>/dev/null | cut -d' ' -f2)" != "$UV_VERSION" ]; then
+    "$ROOT/venv/bin/pip" install "uv==$UV_VERSION"
 fi
 "$UV" --version
 "$UV" python install "$PY_VERSION"

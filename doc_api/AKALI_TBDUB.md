@@ -21,10 +21,12 @@ So với hai engine hiện có, đo trên cùng 1 video 34 giây, 720p, RTX 3090
 |---|---|---|---|
 | Thời gian render 1 video 34 s | **~3 phút 40 giây** | ~2 phút 20 giây (avatar đã có cache) | ~20 phút |
 | Độ khớp môi (SyncNet LSE-C, cao hơn = tốt hơn) | **6,2**, đúng nhịp | 4,9, môi chậm 2 khung | 6,7, đúng nhịp |
-| VRAM cần | ~17 GB | ~7 GB | ~20 GB |
+| VRAM cần | ~17 GB (chế độ low-VRAM: RTX 3080 10 GB ~6 GB, RTX 3080 Ti 12 GB ~8,5 GB) | ~7 GB | ~20 GB |
 
-Tóm lại: TBDub khớp môi gần bằng `latentsync` mà nhanh gấp ~5 lần. Đổi lại, nó chỉ chạy trên máy có GPU từ
-**20 GB VRAM** trở lên và **đã cài TBDub**.
+Tóm lại: TBDub khớp môi gần bằng `latentsync` mà nhanh gấp ~5 lần. Nó chạy trên máy **đã cài TBDub** và có GPU từ
+**20 GB VRAM** trở lên, hoặc là card đã được đo và có cấu hình low-VRAM riêng. Hiện có **RTX 3080 10 GB** và
+**RTX 3080 Ti 12 GB**: cùng model, cùng chất lượng, trọng số nằm trong RAM máy. Video 35 giây: RTX 3080 ~4 phút 40 giây
+(VRAM đỉnh ~6 GB); RTX 3080 Ti ~4 phút 15 giây tới ~7 phút 35 giây (VRAM đỉnh ~8,5 GB, RAM máy ~18 GB).
 
 ### Việc phía akali cần làm
 
@@ -58,7 +60,8 @@ POST /api/worker/claim
 Máy chỉ đưa `tbdub` vào `engines` khi **cả hai** điều kiện đúng ngay lúc claim:
 
 - đã cài TBDub đầy đủ: model, venv và các file chạy;
-- GPU có từ 20 GB VRAM trở lên (RTX 3090 / 4090 / A5000…). Máy 3080 / 3080 Ti không bao giờ khai báo `tbdub`.
+- GPU có từ 20 GB VRAM trở lên (RTX 3090 / 4090 / A5000…), hoặc là RTX 3080 10 GB / RTX 3080 Ti 12 GB (chế độ
+  low-VRAM). Các card khác dưới 20 GB chưa khai báo `tbdub` cho tới khi được đo và thêm cấu hình riêng.
 
 Máy tính lại danh sách ở **mỗi lần claim**. Nếu bước kiểm tra TBDub gặp lỗi, máy chỉ bỏ `tbdub` khỏi danh sách,
 không làm hỏng lần claim. akali vẫn áp `blocked_engines` / `deferred_engines` của tab Phân nhóm như với các engine khác.

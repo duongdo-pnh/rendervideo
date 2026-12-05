@@ -3,8 +3,8 @@
 An app update ships tbdub_adapter.py and tbdub_engine/ but not the engine itself (bundle-source.sh never carries
 engines/ or checkpoints/): the TBDub checkout, its .venv (~8 GB) and ~15 GB of models. backend/workers.start_all()
 calls auto_start() on every backend start-up: when the engine is missing and this machine can run it (NVIDIA GPU
-with >= tbdub_adapter.MIN_VRAM_GIB), install/setup_tbdub.sh starts in the background (detached, survives the window
-closing, resumes on the next start if interrupted). While it runs, tbdub_adapter.unavailable_reason() says so and the
+from tbdub_adapter.RESIDENT_VRAM_GIB, or a card in tbdub_adapter.LOW_VRAM_PROFILES), install/setup_tbdub.sh starts
+in the background (detached, survives the window closing, resumes on the next start if interrupted). While it runs, tbdub_adapter.unavailable_reason() says so and the
 akali bridge does not declare "tbdub", so the machine is never handed a TBDub job it cannot render yet.
 
 Everything installed is pinned in install/tbdub-source.json (checkout commit, Python, every model file with its size
@@ -98,18 +98,15 @@ def bytes_needed():
 
 
 def gpu_reason():
-    """Why this machine's GPU can never run TBDub (no NVIDIA GPU, or under MIN_VRAM_GIB such as an RTX 3080 /
-    3080 Ti), or None. Such a machine never downloads anything."""
+    """Why this machine's GPU can never run TBDub (no NVIDIA GPU, or under tbdub_adapter.RESIDENT_VRAM_GIB without
+    its own tbdub_adapter.LOW_VRAM_PROFILES entry), or None. Such a machine never downloads anything."""
     import gpu_info
 
     total = gpu_info.gpu_total_gib()
     if total <= 0:
         return "Không tìm thấy GPU NVIDIA — TBDub không chạy được trên máy này."
-    if total < tbdub_adapter.MIN_VRAM_GIB:
-        name = gpu_info.current_gpu_name() or "GPU"
-        return (f"{name} chỉ có {total:.0f} GB VRAM, TBDub cần từ {tbdub_adapter.MIN_VRAM_GIB} GB — "
-                "bỏ qua cài đặt.")
-    return None
+    reason = tbdub_adapter.gpu_refusal(gpu_info.current_gpu_name(), total)
+    return f"{reason} Bỏ qua cài đặt." if reason else None
 
 
 def gpu_supported():

@@ -144,7 +144,7 @@ class Wan2Info(BaseModel):
 
 class TbdubInfo(BaseModel):
     """GET /api/engines/tbdub: whether TBDub can run here and its automatic install (tbdub_setup.status())."""
-    supported: bool  # False = this GPU can never run TBDub (no NVIDIA GPU, under 20 GB VRAM): nothing to install
+    supported: bool  # False = this GPU can never run TBDub (no NVIDIA GPU, under 20 GB VRAM without its own low-VRAM profile): nothing to install
     available: bool
     reason: Optional[str] = None
     missing: list[str] = []

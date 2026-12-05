@@ -237,7 +237,7 @@ def _claim_engines():
     try:
         import tbdub_adapter
 
-        if tbdub_adapter.unavailable_reason()[0] is None:  # đã cài ~/code/tbdub và GPU >= 20 GB
+        if tbdub_adapter.unavailable_reason()[0] is None:  # đã cài TBDub và GPU >= 20 GB hoặc card có cấu hình low-VRAM riêng (RTX 3080, 3080 Ti)
             engines.append(TBDUB_ENGINE)
     except Exception as e:
         _log(f"không kiểm tra được tbdub, bỏ khỏi engines: {e}")

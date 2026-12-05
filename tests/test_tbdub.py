@@ -31,12 +31,20 @@ class TbdubAdapterTests(unittest.TestCase):
                     path = Path(tmp) / rel
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.touch()
-                with mock.patch("gpu_info.gpu_total_gib", return_value=12.0):
-                    reason, missing = adapter.unavailable_reason()
-                self.assertIn("20 GB", reason)
-                self.assertEqual(missing, [])
-                with mock.patch("gpu_info.gpu_total_gib", return_value=24.0):
-                    self.assertEqual(adapter.unavailable_reason(), (None, []))
+                refused = [("NVIDIA GeForce RTX 3060", 12.0),     # no measured profile
+                           ("NVIDIA GeForce RTX 3080", 12.0),     # the 12 GB RTX 3080 is not the measured card
+                           ("NVIDIA GeForce RTX 3070", 8.0)]
+                for name, total in refused:
+                    with mock.patch("gpu_info.gpu_total_gib", return_value=total), \
+                            mock.patch("gpu_info.current_gpu_name", return_value=name):
+                        reason, missing = adapter.unavailable_reason()
+                    self.assertIn("20 GB", reason, name)
+                    self.assertEqual(missing, [])
+                for name, total in (("NVIDIA GeForce RTX 3080", 10.0), ("NVIDIA GeForce RTX 3080 Ti", 12.0),
+                                    ("NVIDIA GeForce RTX 3090", 24.0)):
+                    with mock.patch("gpu_info.gpu_total_gib", return_value=total), \
+                            mock.patch("gpu_info.current_gpu_name", return_value=name):
+                        self.assertEqual(adapter.unavailable_reason(), (None, []))
             finally:
                 os.environ.pop("TBDUB_DIR", None)
                 importlib.reload(tbdub_adapter)
@@ -50,6 +58,37 @@ class TbdubAdapterTests(unittest.TestCase):
                      "--video /w/v.mp4", "--audio /w/a.wav"):
             self.assertIn(part, joined)
         self.assertEqual(tbdub_adapter.DEFAULT_ENV["TBDUB_AUDIO_SHIFT"], "3")
+
+    def test_low_vram_mode_below_the_resident_size(self):
+        self.assertEqual(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3080", 10.0), 6.0)
+        self.assertEqual(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3080 Ti", 12.0), 8.0)
+        self.assertIsNone(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3080 Ti", 10.0))  # size must match too
+        self.assertIsNone(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3060", 12.0))
+        self.assertIsNone(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3090", 24.0))
+        self.assertIsNone(tbdub_adapter.low_vram_limit("", 0.0))  # unknown GPU: resident, let the render fail loudly
+        cmd = tbdub_adapter.command("/w/v.mp4", "/w/a.wav", "/w/out", low_vram=True)
+        self.assertIn("--cpu-offload", cmd)
+        self.assertNotIn("--cpu-offload", tbdub_adapter.command("/w/v.mp4", "/w/a.wav", "/w/out"))
+
+    def test_render_passes_the_vram_limit_on_a_small_card(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(tbdub_adapter, "unavailable_reason", return_value=(None, [])), \
+                mock.patch("gpu_info.gpu_total_gib", return_value=10.0), \
+                mock.patch("gpu_info.current_gpu_name", return_value="NVIDIA GeForce RTX 3080"), \
+                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch("subprocess.run") as run:
+            os.environ.pop("TBDUB_VRAM_LIMIT", None)
+            def fake_run(cmd, **kw):
+                if cmd[0] != "ffmpeg":
+                    (Path(tmp) / "tbdub_out" / "out_tbdub.mp4").touch()
+                else:
+                    Path(cmd[-1]).touch()
+                return mock.Mock(returncode=0)
+            run.side_effect = fake_run
+            tbdub_adapter.render("v.mp4", "a.wav", str(Path(tmp) / "o.mp4"), tmp)
+        first = run.call_args_list[0]
+        self.assertEqual(first.kwargs["env"]["TBDUB_VRAM_LIMIT"], "6.0")
+        self.assertIn("--cpu-offload", first.args[0])
 
     def test_finalize_fixes_the_colour_matrix_and_copies_audio(self):
         cmd = " ".join(tbdub_adapter.finalize_command("raw.mp4", "out.mp4"))
