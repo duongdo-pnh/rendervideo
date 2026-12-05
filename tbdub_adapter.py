@@ -8,7 +8,7 @@ patches in tbdub_engine/ (shipped with every update) run it:
 - audio shift 3 frames with output compensation (TBDUB_AUDIO_SHIFT=3): SyncNet LSE-C 4.7 -> 6.7 on 34 s;
 - lower-face ROI decode, streaming post-processing, parallel MediaPipe: 382 s -> 188 s for 34 s of video
   on the RTX 3090, peak ~16.8 GiB VRAM, ~8.5 GB RAM.
-- low-VRAM mode, only on the cards measured in LOW_VRAM_PROFILES (RTX 3080 10 GB): the 12.6 GB DiT stays in
+- low-VRAM mode, only on the cards measured in LOW_VRAM_PROFILES (RTX 3080 10 GB, RTX 3080 Ti 12 GB): the 12.6 GB DiT stays in
   system RAM and DiffSynth streams its layers to the GPU, keeping as many resident as TBDUB_VRAM_LIMIT allows
   (tbdub_fast._patch_low_vram). Same bf16 weights and maths as the resident mode, only slower; ~13 GB more RAM.
 
@@ -36,11 +36,15 @@ REQUIRED_FILES = (
 RESIDENT_VRAM_GIB = 20  # resident mode peaks at 16.3 GiB (512x512, 34 s): any card from 20 GB runs it
 
 # Cards under RESIDENT_VRAM_GIB run TBDub only when listed here, each with its own measured setting: nvidia-smi
-# name -> (the card's VRAM in GiB, TBDUB_VRAM_LIMIT in GiB). Exact name and size: the RTX 3080 Ti, a 12 GB RTX 3080
-# or any other card stays refused until a real render on it gives its own entry.
+# name -> (the card's VRAM in GiB, TBDUB_VRAM_LIMIT in GiB). Exact name and size: a 12 GB RTX 3080 or any other card
+# stays refused until a real render on it gives its own entry.
 LOW_VRAM_PROFILES = {
     # 2026-12-05, 35 s audio, 720x1280: limit 6.0 -> 281 s, peak 6.1 GB; 7.5 -> 290 s, 7.6 GB; 8.0 -> 298 s, 8.7 GB
     "NVIDIA GeForce RTX 3080": (10, 6.0),
+    # 2026-12-05, same 35 s / 720x1280 test: limit 6.0 -> 417 s, peak 6.3 GB; 7.0 -> 473 s, 7.6 GB; 8.0 -> 253 s and
+    # 454 s, 8.3-8.6 GB; 8.5 -> 460 s, 8.8 GB; 9.5 -> 469 s, 9.8 GB (peaks incl. ~0.6 GB desktop). The time barely
+    # depends on the limit (host->GPU copies at ~4.7 GB/s pinned on this machine dominate); 8.0 leaves ~3.5 GB free.
+    "NVIDIA GeForce RTX 3080 Ti": (12, 8.0),
 }
 
 # Settings measured on this machine (docs: tbdub_fast.py); the env overrides are for testing only.

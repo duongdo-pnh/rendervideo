@@ -31,7 +31,7 @@ class TbdubAdapterTests(unittest.TestCase):
                     path = Path(tmp) / rel
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.touch()
-                refused = [("NVIDIA GeForce RTX 3080 Ti", 12.0),  # no measured profile yet
+                refused = [("NVIDIA GeForce RTX 3060", 12.0),     # no measured profile
                            ("NVIDIA GeForce RTX 3080", 12.0),     # the 12 GB RTX 3080 is not the measured card
                            ("NVIDIA GeForce RTX 3070", 8.0)]
                 for name, total in refused:
@@ -40,7 +40,8 @@ class TbdubAdapterTests(unittest.TestCase):
                         reason, missing = adapter.unavailable_reason()
                     self.assertIn("20 GB", reason, name)
                     self.assertEqual(missing, [])
-                for name, total in (("NVIDIA GeForce RTX 3080", 10.0), ("NVIDIA GeForce RTX 3090", 24.0)):
+                for name, total in (("NVIDIA GeForce RTX 3080", 10.0), ("NVIDIA GeForce RTX 3080 Ti", 12.0),
+                                    ("NVIDIA GeForce RTX 3090", 24.0)):
                     with mock.patch("gpu_info.gpu_total_gib", return_value=total), \
                             mock.patch("gpu_info.current_gpu_name", return_value=name):
                         self.assertEqual(adapter.unavailable_reason(), (None, []))
@@ -60,7 +61,9 @@ class TbdubAdapterTests(unittest.TestCase):
 
     def test_low_vram_mode_below_the_resident_size(self):
         self.assertEqual(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3080", 10.0), 6.0)
-        self.assertIsNone(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3080 Ti", 12.0))
+        self.assertEqual(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3080 Ti", 12.0), 8.0)
+        self.assertIsNone(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3080 Ti", 10.0))  # size must match too
+        self.assertIsNone(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3060", 12.0))
         self.assertIsNone(tbdub_adapter.low_vram_limit("NVIDIA GeForce RTX 3090", 24.0))
         self.assertIsNone(tbdub_adapter.low_vram_limit("", 0.0))  # unknown GPU: resident, let the render fail loudly
         cmd = tbdub_adapter.command("/w/v.mp4", "/w/a.wav", "/w/out", low_vram=True)

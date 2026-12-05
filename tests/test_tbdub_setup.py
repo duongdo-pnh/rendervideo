@@ -34,17 +34,18 @@ class AutoStartTests(_TempLogs):
     def test_small_gpu_is_skipped_and_remembered_without_downloading(self):
         with patch.object(ts, "installed", return_value=False), patch.object(ts, "start") as start, \
                 patch.object(gpu_info, "gpu_total_gib", return_value=12.0), \
-                patch.object(gpu_info, "current_gpu_name", return_value="NVIDIA GeForce RTX 3080 Ti"):
+                patch.object(gpu_info, "current_gpu_name", return_value="NVIDIA GeForce RTX 3060"):
             ts.auto_start()
         start.assert_not_called()
-        self.assertTrue(ts.RESULT.read_text().startswith("skipped|NVIDIA GeForce RTX 3080 Ti 12 GB VRAM chưa chạy"))
+        self.assertTrue(ts.RESULT.read_text().startswith("skipped|NVIDIA GeForce RTX 3060 12 GB VRAM chưa chạy"))
         with patch.object(ts, "installed", return_value=False):
             self.assertEqual(ts.status()["state"], "skipped")
 
-    def test_measured_rtx_3080_is_not_skipped(self):
-        with patch.object(gpu_info, "gpu_total_gib", return_value=10.0), \
-                patch.object(gpu_info, "current_gpu_name", return_value="NVIDIA GeForce RTX 3080"):
-            self.assertIsNone(ts.gpu_reason())
+    def test_measured_rtx_3080_and_3080_ti_are_not_skipped(self):
+        for name, total in (("NVIDIA GeForce RTX 3080", 10.0), ("NVIDIA GeForce RTX 3080 Ti", 12.0)):
+            with patch.object(gpu_info, "gpu_total_gib", return_value=total), \
+                    patch.object(gpu_info, "current_gpu_name", return_value=name):
+                self.assertIsNone(ts.gpu_reason(), name)
 
     def test_missing_engine_on_a_big_gpu_starts_the_install(self):
         with patch.object(ts, "installed", return_value=False), patch.object(ts, "start") as start, \
