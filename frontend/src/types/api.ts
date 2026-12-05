@@ -318,7 +318,7 @@ export interface Wan2Info {
 
 /** GET /api/engines/tbdub */
 export interface TbdubInfo {
-  /** false = this GPU can never run TBDub (under 20 GB VRAM): nothing to install, nothing to show */
+  /** false = this GPU can never run TBDub (under 20 GB VRAM and no low-VRAM profile for this card): nothing to install, nothing to show */
   supported: boolean
   available: boolean
   reason?: string | null

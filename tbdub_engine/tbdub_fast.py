@@ -364,6 +364,31 @@ def _patch_parallel_mediapipe():
 
 
 
+def _patch_low_vram():
+    """Cards under 20 GB (TBDUB_VRAM_LIMIT = GiB, set by tbdub_adapter): the bf16 DiT (12.6 GB) and the VAE stay in
+    system RAM and DiffSynth's own VRAM management moves them layer by layer: a layer used while the device has
+    less than TBDUB_VRAM_LIMIT GiB in use is kept on the GPU, the rest is copied up for each forward and dropped.
+    Same weights, dtype and maths as the resident mode. --cpu-offload (HuBERT back to the CPU) goes with it."""
+    import os
+    limit = os.environ.get("TBDUB_VRAM_LIMIT")
+    if not limit:
+        return
+    limit = float(limit)
+    from diffsynth.pipelines.tbdub import TBDubPipeline
+    orig = TBDubPipeline.from_pretrained
+
+    def from_pretrained(*a, model_configs=(), device="cuda", vram_limit=None, **kw):
+        for cfg in model_configs:
+            cfg.offload_device = cfg.onload_device = "cpu"
+            cfg.preparing_device = cfg.computation_device = device
+            cfg.offload_dtype = cfg.onload_dtype = cfg.preparing_dtype = cfg.computation_dtype = torch.bfloat16
+        print(f"[tbdub_fast] low-VRAM mode: DiT/VAE in system RAM, up to {limit:g} GiB resident on the GPU",
+              flush=True)
+        return orig(*a, model_configs=list(model_configs), device=device, vram_limit=limit, **kw)
+
+    TBDubPipeline.from_pretrained = staticmethod(from_pretrained)
+
+
 def _patch_overlap_model_load():
     """Load the models on a background thread while face preprocessing (CPU subprocesses) runs.
     TBDUB_OVERLAP_LOAD=0 disables."""
@@ -743,6 +768,7 @@ def apply():
     _patch_audio_shift()
     _patch_ref_mouth()
     _patch_parallel_mediapipe()
+    _patch_low_vram()
     _patch_overlap_model_load()
     _patch_save_preset()
     _patch_roi_decode()

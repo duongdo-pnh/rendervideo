@@ -8,6 +8,9 @@ patches in tbdub_engine/ (shipped with every update) run it:
 - audio shift 3 frames with output compensation (TBDUB_AUDIO_SHIFT=3): SyncNet LSE-C 4.7 -> 6.7 on 34 s;
 - lower-face ROI decode, streaming post-processing, parallel MediaPipe: 382 s -> 188 s for 34 s of video
   on the RTX 3090, peak ~16.8 GiB VRAM, ~8.5 GB RAM.
+- low-VRAM mode, only on the cards measured in LOW_VRAM_PROFILES (RTX 3080 10 GB): the 12.6 GB DiT stays in
+  system RAM and DiffSynth streams its layers to the GPU, keeping as many resident as TBDUB_VRAM_LIMIT allows
+  (tbdub_fast._patch_low_vram). Same bf16 weights and maths as the resident mode, only slower; ~13 GB more RAM.
 
 Nothing here imports torch: render_job.py calls render() inside its GPU lock, the backend only asks
 unavailable_reason().
@@ -30,7 +33,15 @@ REQUIRED_FILES = (
     "inference.py",
     ".venv/bin/python",
 )
-MIN_VRAM_GIB = 20  # peak 16.3 GiB at 512x512 on 34 s; a 12 GB card cannot run it
+RESIDENT_VRAM_GIB = 20  # resident mode peaks at 16.3 GiB (512x512, 34 s): any card from 20 GB runs it
+
+# Cards under RESIDENT_VRAM_GIB run TBDub only when listed here, each with its own measured setting: nvidia-smi
+# name -> (the card's VRAM in GiB, TBDUB_VRAM_LIMIT in GiB). Exact name and size: the RTX 3080 Ti, a 12 GB RTX 3080
+# or any other card stays refused until a real render on it gives its own entry.
+LOW_VRAM_PROFILES = {
+    # 2026-12-05, 35 s audio, 720x1280: limit 6.0 -> 281 s, peak 6.1 GB; 7.5 -> 290 s, 7.6 GB; 8.0 -> 298 s, 8.7 GB
+    "NVIDIA GeForce RTX 3080": (10, 6.0),
+}
 
 # Settings measured on this machine (docs: tbdub_fast.py); the env overrides are for testing only.
 DEFAULT_ENV = {
@@ -60,19 +71,48 @@ def unavailable_reason():
         except Exception:  # noqa: BLE001
             pass
         return f"Chưa cài TBDub ở {TBDUB_DIR} (thiếu {len(missing)} file).", missing
-    try:
-        import gpu_info
-        total = gpu_info.gpu_total_gib()
-    except Exception:  # noqa: BLE001 - no GPU info: let the render itself fail loudly
-        total = 0
-    if 0 < total < MIN_VRAM_GIB:
-        return f"TBDub cần GPU từ {MIN_VRAM_GIB} GB VRAM (máy này {total:.0f} GB).", []
+    name, total = _gpu()
+    if total > 0 and (reason := gpu_refusal(name, total)):  # no GPU info: let the render itself fail loudly
+        return reason, []
     return None, []
 
 
-def command(video_path, audio_path, out_dir, seed=42):
+def _gpu():
+    try:
+        import gpu_info
+        return gpu_info.current_gpu_name(), gpu_info.gpu_total_gib()
+    except Exception:  # noqa: BLE001
+        return "", 0
+
+
+def low_vram_limit(name=None, total_gib=None):
+    """TBDUB_VRAM_LIMIT (GiB, whole device as nvidia-smi counts it) of this card's LOW_VRAM_PROFILES entry, or None:
+    a card from RESIDENT_VRAM_GIB (resident mode), an unknown GPU, or a card without its own entry."""
+    if name is None or total_gib is None:
+        name, total_gib = _gpu()
+    if not 0 < total_gib < RESIDENT_VRAM_GIB:
+        return None
+    profile = LOW_VRAM_PROFILES.get(name.strip())
+    if profile is None or round(total_gib) != profile[0]:
+        return None
+    return profile[1]
+
+
+def gpu_refusal(name, total_gib):
+    """Why a card with this name and VRAM (GiB, > 0) cannot run TBDub, or None."""
+    if total_gib >= RESIDENT_VRAM_GIB or low_vram_limit(name, total_gib) is not None:
+        return None
+    cards = ", ".join(f"{n.replace('NVIDIA GeForce ', '')} {gib} GB" for n, (gib, _) in LOW_VRAM_PROFILES.items())
+    return (f"{name or 'GPU'} {total_gib:.0f} GB VRAM chưa chạy được TBDub: cần GPU từ {RESIDENT_VRAM_GIB} GB, "
+            f"hoặc card đã có cấu hình đo riêng ({cards}).")
+
+
+def command(video_path, audio_path, out_dir, seed=42, low_vram=False):
+    # --cpu-offload: HuBERT goes back to the CPU after feature extraction (the DiT/VAE placement is
+    # tbdub_fast's, from TBDUB_VRAM_LIMIT)
     return [str(TBDUB_PYTHON), "-u", str(TBDUB_ENTRY), "--video", str(video_path), "--audio", str(audio_path),
-            *STUDENT_ARGS, "--seed", str(int(seed)), "--output-dir", str(out_dir), "--sample-name", "out"]
+            *STUDENT_ARGS, *(["--cpu-offload"] if low_vram else []),
+            "--seed", str(int(seed)), "--output-dir", str(out_dir), "--sample-name", "out"]
 
 
 def finalize_command(raw_path, output_path):
@@ -97,10 +137,13 @@ def render(video_path, audio_path, output_path, work_dir, seed=42):
     env = dict(os.environ)
     for key, value in DEFAULT_ENV.items():
         env.setdefault(key, value)
+    limit = low_vram_limit()
+    if limit is not None:
+        env.setdefault("TBDUB_VRAM_LIMIT", str(limit))
     env["TBDUB_DIR"] = str(TBDUB_DIR)
     env["PYTHONPATH"] = str(TBDUB_DIR)  # TBDub's modules only: the app's own packages must not shadow them
-    proc = subprocess.run(command(video_path, audio_path, out_dir, seed), cwd=str(TBDUB_DIR), env=env,
-                          stdin=subprocess.DEVNULL)
+    proc = subprocess.run(command(video_path, audio_path, out_dir, seed, low_vram=limit is not None),
+                          cwd=str(TBDUB_DIR), env=env, stdin=subprocess.DEVNULL)
     raw = out_dir / "out_tbdub.mp4"
     if proc.returncode != 0 or not raw.exists():
         raise RuntimeError(f"TBDub exited {proc.returncode}; output {'missing' if not raw.exists() else raw}")
