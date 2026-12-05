@@ -48,7 +48,6 @@ TOKEN_URI = "https://oauth2.googleapis.com/token"
 # .env vẫn override được nếu ai đó muốn dùng một Google Cloud project khác.
 _DEFAULT_CLIENT_ID = ""
 _DEFAULT_CLIENT_SECRET = ""
-
 _env_mtime = None
 
 

@@ -214,6 +214,9 @@ def start_all() -> None:
     # this machine can run Wan2 (no-op once installed, or on GPUs under ~20 GB).
     import wan2_setup
     wan2_setup.auto_start()
+    # Same for the TBDub lip-sync engine (its checkout, venv and ~15 GB of models; GPUs from 20 GB only).
+    import tbdub_setup
+    tbdub_setup.auto_start()
 
 
 BOOT_UNIT = Path("/usr/lib/systemd/user/byscom-render-backend.service")

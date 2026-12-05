@@ -65,6 +65,10 @@ wandb/
 .wan2_start.lock
 .wan2_active.lock
 .wan2-setup.lock
+.tbdub-setup.lock
+.tbdub-no-auto-install
+.wan2-no-auto-install
+.akali_bridge.lock
 .musetalk_active.lock
 .musetalk_gate.lock
 /output/

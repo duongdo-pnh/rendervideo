@@ -13,6 +13,7 @@ import { useNotify } from '../../components/notifications/NotificationProvider'
 import { createJob } from '../../api/jobs'
 import { ApiError } from '../../api/client'
 import { useEngineChoices } from '../../hooks/useEngineChoices'
+import { TbdubInstallNote } from '../../components/TbdubInstallNote'
 import { buildName, INTENT_CHOICES, KIND_ANSWER, KIND_INTRO, slugKey } from '../../utils/jobNaming'
 import type { Engine, InputType, OutRes } from '../../types/api'
 
@@ -20,7 +21,8 @@ const OUT_RES_CHOICES: OutRes[] = ['Gốc', '1080', '720', '480 Nhanh']
 
 export function CreateJobTab() {
   const notify = useNotify()
-  const engineChoices = useEngineChoices()
+  const [choicesKey, setChoicesKey] = useState(0)
+  const engineChoices = useEngineChoices(choicesKey)
 
   const [video, setVideo] = useState<File | null>(null)
   const [audio, setAudio] = useState<File | null>(null)
@@ -176,6 +178,7 @@ export function CreateJobTab() {
             ]}
           />
         </div>
+        <TbdubInstallNote onInstalled={() => setChoicesKey((k) => k + 1)} />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <SliderField label="Guidance Scale" value={guidance} min={1} max={3} step={0.1} onChange={setGuidance} />

@@ -1,0 +1,17 @@
+{
+  "_comment": "TBDub engine as validated on the render machine (2026-12-03). install/setup_tbdub.sh installs exactly this; tbdub_setup.py reads it.",
+  "repo": "https://github.com/TaoLiveAIGC/TBDub",
+  "commit": "19e18e4ba8e2a19e6716cb38110ee2de1dae9bb3",
+  "python": "3.10.22",
+  "torch_index": "https://download.pytorch.org/whl/cu128",
+  "files": [
+    {"path": "checkpoints/config.json", "hf_repo": "TaoLiveAIGC/TBDub", "hf_file": "config.json", "size": 1855, "sha256": "6d4cab684c9173ac024d0e5a26c05d555fc819521ddb43beae83e8c6efdf499e", "hf_revision": "b1ac43698859d35bca475301834be9d6133472e2"},
+    {"path": "checkpoints/null_prompt_emb.pt", "hf_repo": "TaoLiveAIGC/TBDub", "hf_file": "null_prompt_emb.pt", "size": 4195524, "sha256": "57d6955bbb65afb6f013189edc7db55dd4f55a9964d8d5fc2c77524147386cb1", "hf_revision": "b1ac43698859d35bca475301834be9d6133472e2"},
+    {"path": "checkpoints/tbdub_student.safetensors", "hf_repo": "TaoLiveAIGC/TBDub", "hf_file": "tbdub_student.safetensors", "size": 12591523048, "sha256": "4e86900f9744b3650bfe58451ae89b3afba758233a3edf5947516268c1ea11e6", "hf_revision": "b1ac43698859d35bca475301834be9d6133472e2"},
+    {"path": "checkpoints/Wan2.2_VAE.safetensors", "hf_repo": "KlingTeam/X-Dub", "hf_file": "Wan2.2_VAE.safetensors", "size": 1409401152, "sha256": "0e913a2ca571c75fcb63385a8edadcca73454af5842596cb1ad11e4142590996", "hf_revision": "c84e9612b7c1160f06ea609882e12efd83cacbbe"},
+    {"path": "checkpoints/hubert-large-ll60k/config.json", "hf_repo": "facebook/hubert-large-ll60k", "hf_file": "config.json", "size": 1600, "sha256": "52e48f7f44bf7f1be327cc3e82368681acf0cc8c5538d757eae9e6685bfe2b16", "hf_revision": "ff022d095678a2995f3c49bab18a96a9e553f782"},
+    {"path": "checkpoints/hubert-large-ll60k/preprocessor_config.json", "hf_repo": "facebook/hubert-large-ll60k", "hf_file": "preprocessor_config.json", "size": 212, "sha256": "a2254a5b58f72cd4de3632f8eee64f3f098b7c1402128d2f419e7d00ae13e335", "hf_revision": "ff022d095678a2995f3c49bab18a96a9e553f782"},
+    {"path": "checkpoints/hubert-large-ll60k/pytorch_model.bin", "hf_repo": "facebook/hubert-large-ll60k", "hf_file": "pytorch_model.bin", "size": 1261920069, "sha256": "45a299050945479a68cffe2ab7a63fd08931718ba18f05a42dbb86a5164178e0", "hf_revision": "ff022d095678a2995f3c49bab18a96a9e553f782"},
+    {"path": "checkpoints/face_landmarker.task", "url": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", "size": 3758596, "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+  ]
+}

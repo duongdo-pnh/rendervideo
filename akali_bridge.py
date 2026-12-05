@@ -56,6 +56,8 @@ _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 # Engine "wan2" (ảnh nhân vật + video mẫu, không Excel/TTS; nay chạy FireRed + Wan-Animate-2 qua
 # ComfyUI, khoá engine giữ tên cũ) — doc_api/AKALI_WAN2.md.
 WAN2_ENGINE = "wan2"
+# Lip-sync TBDub (doc_api/AKALI_TBDUB.md): job Excel như musetalk/latentsync, chỉ khác params.engine.
+TBDUB_ENGINE = "tbdub"
 _WAN2_BATCH_PREFIX = "wan2:"  # akali_batches.batch_id = "wan2:<render job id>"
 _WAN2_UPLOADING_PROGRESS = 97  # render xong, đang đẩy lên Drive
 
@@ -212,7 +214,8 @@ def _post(path, payload, timeout=15):
 def _claim_engines():
     """Engine máy này chạy được NGAY LÚC NÀY, gửi kèm mỗi lần claim (doc_api/AKALI_WAN2.md §4).
 
-    musetalk luôn có; latentsync theo đúng điều kiện của UI chọn engine (gpu_info); wan2 chỉ khi
+    musetalk luôn có; latentsync theo đúng điều kiện của UI chọn engine (gpu_info); tbdub khi máy
+    đã cài TBDub và GPU đủ VRAM (tbdub_adapter.unavailable_reason); wan2 chỉ khi
     đã tự cài xong bản Wan-Animate-2 (và không đang cài dở), GPU đủ VRAM và driver NVIDIA đủ mới
     (wan2_adapter.unavailable_reason). Máy còn bản Wan2 cũ thì chưa khai báo wan2 cho tới khi tự
     cài lại xong. Tính lại mỗi lần vì máy có thể vừa tự cài xong giữa chừng. Kiểm tra lỗi thì bỏ
@@ -231,6 +234,13 @@ def _claim_engines():
             engines.append(WAN2_ENGINE)
     except Exception as e:
         _log(f"không kiểm tra được wan2, bỏ khỏi engines: {e}")
+    try:
+        import tbdub_adapter
+
+        if tbdub_adapter.unavailable_reason()[0] is None:  # đã cài ~/code/tbdub và GPU >= 20 GB
+            engines.append(TBDUB_ENGINE)
+    except Exception as e:
+        _log(f"không kiểm tra được tbdub, bỏ khỏi engines: {e}")
     return engines
 
 

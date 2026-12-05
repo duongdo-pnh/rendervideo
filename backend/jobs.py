@@ -14,6 +14,7 @@ import akali_bridge
 import database as db
 import gpu_info
 import job_files
+import tbdub_adapter
 import tts_db
 from job_naming import KIND_ANSWER, build_name, slug_key
 from render_job import OUT_RES
@@ -59,6 +60,8 @@ def engine_choices():
     choices = [EngineChoice(label="MuseTalk 1.5", value="musetalk")]
     if not gpu_info.latentsync_blocked():
         choices.append(EngineChoice(label="LatentSync", value="latentsync"))
+    if tbdub_adapter.unavailable_reason()[0] is None:
+        choices.append(EngineChoice(label="TBDub", value="tbdub"))
     return choices
 
 
@@ -86,6 +89,8 @@ async def submit_job(
         raise HTTPException(422, f"out_res không hợp lệ (expected one of {list(OUT_RES)})")
     if engine == "latentsync" and gpu_info.latentsync_blocked():
         raise HTTPException(422, LATENTSYNC_BLOCKED_MESSAGE)
+    if engine == "tbdub" and (reason := tbdub_adapter.unavailable_reason()[0]):
+        raise HTTPException(422, reason)
 
     name = build_name(product, kind, intent, other_key)
     v_dst, a_dst = job_files.write_upload_pair(

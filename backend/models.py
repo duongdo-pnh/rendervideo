@@ -142,6 +142,15 @@ class Wan2Info(BaseModel):
     install: Wan2InstallStatus
 
 
+class TbdubInfo(BaseModel):
+    """GET /api/engines/tbdub: whether TBDub can run here and its automatic install (tbdub_setup.status())."""
+    supported: bool  # False = this GPU can never run TBDub (no NVIDIA GPU, under 20 GB VRAM): nothing to install
+    available: bool
+    reason: Optional[str] = None
+    missing: list[str] = []
+    install: Wan2InstallStatus  # same shape as Wan2's install status
+
+
 class Wan2ServerStatus(BaseModel):
     running: bool
     loaded: bool = False

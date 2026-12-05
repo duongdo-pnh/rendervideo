@@ -9,8 +9,9 @@ const DEFAULT_CHOICES: EngineChoice[] = [
 
 /** Engine options for the "Engine" SelectField, narrowed server-side by GPU
  * (e.g. LatentSync is dropped on RTX 3080/3080 Ti). Starts from the full list
- * so the field isn't empty while the request is in flight. */
-export function useEngineChoices(): EngineChoice[] {
+ * so the field isn't empty while the request is in flight. A new `refreshKey` asks again
+ * (e.g. once TBDub finished installing). */
+export function useEngineChoices(refreshKey = 0): EngineChoice[] {
   const [choices, setChoices] = useState<EngineChoice[]>(DEFAULT_CHOICES)
 
   useEffect(() => {
@@ -25,7 +26,7 @@ export function useEngineChoices(): EngineChoice[] {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [refreshKey])
 
   return choices
 }

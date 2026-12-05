@@ -1,6 +1,6 @@
 import { api } from './client'
 import type {
-  DeletedJobsResponse, Wan2Info, Wan2InstallStatus, Wan2Plate, Wan2PlateLookup, Wan2ServerStatus, Wan2StopResponse,
+  DeletedJobsResponse, TbdubInfo, Wan2Info, Wan2InstallStatus, Wan2Plate, Wan2PlateLookup, Wan2ServerStatus, Wan2StopResponse,
 } from '../types/api'
 
 const BASE = '/api/engines/wan2'
@@ -39,4 +39,14 @@ export function lookupPlate(image: File): Promise<Wan2PlateLookup> {
 /** Start (or retry) the background install of the engine; it also starts by itself at app start. */
 export function startWan2Install(): Promise<Wan2InstallStatus> {
   return api.post(`${BASE}/install`)
+}
+
+/** TBDub lip-sync engine: availability and its automatic install. */
+export function getTbdubInfo(): Promise<TbdubInfo> {
+  return api.get('/api/engines/tbdub')
+}
+
+/** Start (or retry) the background install of TBDub; it also starts by itself at app start. */
+export function startTbdubInstall(): Promise<Wan2InstallStatus> {
+  return api.post('/api/engines/tbdub/install')
 }

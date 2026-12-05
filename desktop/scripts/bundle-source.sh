@@ -9,6 +9,9 @@
 #   - frontend/ SOURCE — only frontend/dist (the built static assets) ships;
 #     backend/app.py serves that directly, nobody needs the React source on
 #     the target machine.
+#   - venv/, checkpoints/, engines/ (also as symlinks: a dev checkout links them to an install's) and
+#     machine-local marker / lock files at the top level (.wan2-no-auto-install, .akali_bridge.lock...):
+#     shipping a marker would turn a machine's auto install off everywhere.
 #   - engines/ — doesn't exist in this repo at all; MuseTalk's ~34GB venv +
 #     checkpoints live only at the install location, managed by install/setup.sh,
 #     never touched by this bundle.
@@ -37,7 +40,8 @@ trap 'rm -f "$WORKLIST"' EXIT
 } | tr '\0' '\n' \
     | grep -v '^desktop/' \
     | grep -v '^frontend/' \
-    | grep -vE '^(venv|venv\.backup|engines|checkpoints)/' \
+    | grep -vE '^(venv|venv\.backup|engines|checkpoints)(/|$)' \
+    | grep -vE '^\.[^/]*(\.lock|-no-auto-install)$' \
     > "$WORKLIST"
 
 # frontend/dist only, not frontend source.

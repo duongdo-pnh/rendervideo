@@ -33,6 +33,25 @@ class _TempDb(unittest.TestCase):
 
 
 class ClaimEnginesTests(unittest.TestCase):
+    def setUp(self):
+        import tbdub_adapter
+
+        # Máy test có thể đã cài TBDub: các test wan2 ở đây coi như máy không có TBDub.
+        patcher = patch.object(tbdub_adapter, "unavailable_reason", return_value=("Chưa cài TBDub", ["x"]))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_tbdub_declared_when_installed(self):
+        import tbdub_adapter
+        import wan2_adapter
+
+        with patch.object(ab.gpu_info, "latentsync_blocked", return_value=False), \
+                patch.object(wan2_adapter, "unavailable_reason", return_value=("Chưa cài", ["x"])):
+            with patch.object(tbdub_adapter, "unavailable_reason", return_value=(None, [])):
+                self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync", "tbdub"])
+            with patch.object(tbdub_adapter, "unavailable_reason", side_effect=OSError("boom")):
+                self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync"])
+
     def test_wan2_only_when_installed_and_not_installing(self):
         import wan2_adapter
         import wan2_setup

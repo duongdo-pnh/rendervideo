@@ -80,7 +80,7 @@ _CONFIG_COLUMNS = {
     "face_lock":        "INTEGER NOT NULL DEFAULT 1",  # put the reference's face identity back (wan2/faceswap.py)
 }
 
-ENGINES = ("musetalk", "latentsync", "wan2")
+ENGINES = ("musetalk", "latentsync", "wan2", "tbdub")
 # All four stay accepted (old jobs, akali params); the server maps each to its Wan-Animate-2 step count
 # (wan2/graph.PRESET_STEPS) and the UI lists only the validated one (backend/engines.PRESETS).
 WAN2_PRESETS = ("fast", "balanced", "natural", "natural_light")
@@ -186,10 +186,12 @@ def add_job(name, video_path, audio_path, model_res, guidance=1.5, steps=24, see
     if engine == "wan2":
         raise ValueError("engine 'wan2' jobs are created with add_wan2_job()")
     if engine not in ENGINES:
-        raise ValueError(f"unknown engine {engine!r} (expected 'musetalk' or 'latentsync')")
+        raise ValueError(f"unknown engine {engine!r} (expected 'musetalk', 'latentsync' or 'tbdub')")
     model_res = str(model_res)
-    if engine == "latentsync":
-        model_res = "512"  # LatentSync 1.6 only; the 256 / v1.5 checkpoint is no longer shipped
+    if engine in ("latentsync", "tbdub"):
+        # LatentSync 1.6 only (the 256 / v1.5 checkpoint is no longer shipped); TBDub always
+        # generates a 512x512 face and ignores the LatentSync config/checkpoint stored with the job.
+        model_res = "512"
     if model_res not in MODELS:
         raise ValueError(f"unknown model_res {model_res!r} (expected one of {list(MODELS)})")
     config_path, checkpoint_path = MODELS[model_res]

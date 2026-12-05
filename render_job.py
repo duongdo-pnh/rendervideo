@@ -209,7 +209,7 @@ def render(video_path, audio_path, output_path, config_path, checkpoint,
 
     # MuseTalk cache identity must depend only on video, never on audio duration.
     # LatentSync still benefits from trimming a long carrier before diffusion.
-    if engine == "latentsync":
+    if engine in ("latentsync", "tbdub"):
         video_path = _trim_to_audio(video_path, audio_path, str(work_dir))
 
     # Output resolution: downscale input to chosen shorter side (output res = input res).
@@ -223,6 +223,19 @@ def render(video_path, audio_path, output_path, config_path, checkpoint,
     # The resident Wan-Animate-2 server (ComfyUI ~16GB VRAM) and this engine do not fit together.
     import wan2_adapter
     wan2_adapter.ensure_stopped()
+
+    if engine == "tbdub":
+        # TBDub (separate venv, ~16 GiB VRAM): video already trimmed and at the output resolution;
+        # it pastes the generated face back into these frames, so output res = input res.
+        import tbdub_adapter
+        from musetalk_adapter import paused as pause_musetalk_server
+        print(f"[render_job] engine=TBDub (student, 2 steps) dir={tbdub_adapter.TBDUB_DIR}", flush=True)
+        with gpu_lock(), pause_musetalk_server():
+            tbdub_adapter.render(video_path, audio_path, output_path, work_dir, seed=seed)
+        if not os.path.exists(output_path):
+            raise RuntimeError(f"render finished but output missing: {output_path}")
+        print(f"[render_job] OK -> {output_path}", flush=True)
+        return
 
     if engine == "musetalk":
         from musetalk_adapter import render as musetalk_render
@@ -466,7 +479,7 @@ def main():
     ap.add_argument("--out_res", default="720", choices=list(OUT_RES.keys()))
     ap.add_argument("--color_correct", type=int, default=1, help="1=match mouth tone to carrier after GFPGAN")
     ap.add_argument("--input_type", choices=["real", "ai"], default="real")
-    ap.add_argument("--engine", choices=["musetalk", "latentsync"], default="musetalk")
+    ap.add_argument("--engine", choices=["musetalk", "latentsync", "tbdub"], default="musetalk")
     a = ap.parse_args()
     try:
         render(a.video, a.audio, a.output, a.config, a.checkpoint, a.guidance, a.steps,

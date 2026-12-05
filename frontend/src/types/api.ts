@@ -1,7 +1,7 @@
 // Hand-transcribed from backend/models.py — keep in sync with that file.
 
 export type JobStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled'
-export type Engine = 'musetalk' | 'latentsync' | 'wan2'
+export type Engine = 'musetalk' | 'latentsync' | 'wan2' | 'tbdub'
 // All four keys stay accepted (database.WAN2_PRESETS); Wan-Animate-2 runs them at the same step count.
 export type Wan2PresetKey = 'fast' | 'balanced' | 'natural' | 'natural_light'
 export type ModelRes = '512' | '256'
@@ -313,6 +313,16 @@ export interface Wan2Info {
     sharp_hands: boolean
     face_lock: boolean
   }
+  install: Wan2InstallStatus
+}
+
+/** GET /api/engines/tbdub */
+export interface TbdubInfo {
+  /** false = this GPU can never run TBDub (under 20 GB VRAM): nothing to install, nothing to show */
+  supported: boolean
+  available: boolean
+  reason?: string | null
+  missing: string[]
   install: Wan2InstallStatus
 }
 

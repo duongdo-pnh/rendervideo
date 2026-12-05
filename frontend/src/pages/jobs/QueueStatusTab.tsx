@@ -27,7 +27,7 @@ import { Badge } from '../../components/Badge'
 import { groupByExcelFile, type ExcelFileGroup } from '../../utils/groupByExcelFile'
 import type { JobOut } from '../../types/api'
 
-const ENGINE_LABEL: Record<string, string> = { musetalk: 'MuseTalk', latentsync: 'LatentSync', wan2: 'Wan2' }
+const ENGINE_LABEL: Record<string, string> = { musetalk: 'MuseTalk', latentsync: 'LatentSync', wan2: 'Wan2', tbdub: 'TBDub' }
 
 function renderSeconds(job: JobOut): number | null {
   if (!job.started_at) return null
