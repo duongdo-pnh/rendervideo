@@ -78,6 +78,10 @@ _CONFIG_COLUMNS = {
     "table_line":       "REAL",   # 0..1 of the height; NULL = automatic
     "sharp_hands":      "INTEGER NOT NULL DEFAULT 0",  # stored as asked; no effect with Wan-Animate-2
     "face_lock":        "INTEGER NOT NULL DEFAULT 1",  # put the reference's face identity back (wan2/faceswap.py)
+    # Successful render timing, the history render_limits.py averages (per engine + GPU model).
+    "media_seconds":    "REAL",   # length of the video rendered (lip-sync: its audio; wan2: the driving video)
+    "render_seconds":   "REAL",   # wall time of the render subprocess alone
+    "gpu_name":         "TEXT",
 }
 
 ENGINES = ("musetalk", "latentsync", "wan2", "tbdub")
@@ -326,6 +330,24 @@ def claim_matching_jobs(anchor, limit=2):
         raise
     finally:
         con.close()
+
+
+def record_render_timing(job_id, media_seconds, render_seconds, gpu_name):
+    with _connect() as con:
+        con.execute("UPDATE jobs SET media_seconds=?, render_seconds=?, gpu_name=? WHERE id=?",
+                    (float(media_seconds), float(render_seconds), gpu_name or "", job_id))
+
+
+def render_rates(engine, gpu_name, limit=30):
+    """Render seconds per video second of the last `limit` successful renders of `engine` on `gpu_name`."""
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT render_seconds / media_seconds AS rate FROM jobs "
+            "WHERE status='done' AND engine=? AND gpu_name=? AND media_seconds > 0 AND render_seconds > 0 "
+            "ORDER BY finished_at DESC, id DESC LIMIT ?",
+            (engine, gpu_name or "", int(limit)),
+        ).fetchall()
+    return [r["rate"] for r in rows]
 
 
 def mark_done(job_id, output_path, drive_subfolder=None):

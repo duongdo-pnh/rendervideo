@@ -30,7 +30,9 @@ if _envbin and _envbin not in os.environ.get("PATH", "").split(os.pathsep):
 import app_updater
 import database as db
 import dashboard_reporter
+import gpu_info
 import job_files
+import render_limits
 
 # Google Drive auto-upload là tùy chọn: thiếu thư viện google-* thì worker vẫn chạy bình thường.
 try:
@@ -63,6 +65,9 @@ TRASH_RETENTION_DAYS = 5                                # GUI file manager delet
 GPU_MIN_FREE_MB = 2048      # require at least this much free VRAM before claiming a job
 GPU_WAIT_SECONDS = 30       # back-off when the GPU is unhealthy/busy
 RENDER_IDLE_TIMEOUT = 20 * 60  # no new log output this long means the renderer is genuinely stuck
+# Ngoài ra mỗi video có giới hạn tổng thời gian riêng, tính theo engine + card GPU + độ dài video
+# (render_limits.py). Quá giới hạn thì coi như kẹt dù log vẫn chạy: dừng render, reset server của
+# engine đó để GPU không bị ép chạy mãi, và báo hỏng video đó (không thử lại).
 RENDER_POLL_SECONDS = 5
 MUSETALK_BATCH_COLLECT_SECONDS = 10
 MUSETALK_BATCH_POLL_SECONDS = 0.5
@@ -75,6 +80,11 @@ DRIVE_POLL_SECONDS = 5
 
 
 RENDER_EXIT_REJECTED = 3  # render_job.EXIT_REJECTED: the job's input is bad, do not retry
+
+
+class JobTimedOut(Exception):
+    """A single video's render ran past its limit (render_limits). Its process group is already stopped;
+    the engine's server still has to be reset. Not retried: the same video would hold the GPU as long again."""
 
 
 class JobRejected(Exception):
@@ -216,9 +226,11 @@ def _stop_process_tree(proc):
         pass
 
 
-def _run_render(cmd, log_path, job_id=None, idle_timeout=RENDER_IDLE_TIMEOUT):
-    """Run a render while distinguishing slow-but-progressing work from a real stall."""
-    last_progress = time.monotonic()
+def _run_render(cmd, log_path, job_id=None, idle_timeout=RENDER_IDLE_TIMEOUT,
+                max_seconds=render_limits.FALLBACK_SECONDS, env=None):
+    """Run a render while distinguishing slow-but-progressing work from a real stall.
+    Past max_seconds in total it is stopped even while still logging (JobTimedOut)."""
+    started = last_progress = time.monotonic()
     last_size = -1
 
     with open(log_path, "w") as lf:
@@ -227,6 +239,7 @@ def _run_render(cmd, log_path, job_id=None, idle_timeout=RENDER_IDLE_TIMEOUT):
             stdout=lf,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            env=env,
         )
         try:
             while True:
@@ -252,6 +265,11 @@ def _run_render(cmd, log_path, job_id=None, idle_timeout=RENDER_IDLE_TIMEOUT):
                 if now - last_progress > idle_timeout:
                     raise RuntimeError(
                         f"render stalled: no log progress for {idle_timeout // 60} minutes"
+                    )
+                if max_seconds and now - started > max_seconds:
+                    raise JobTimedOut(
+                        f"render quá {max_seconds // 60} phút (giới hạn của video này) chưa xong: đã dừng "
+                        f"render và reset server engine để GPU nghỉ, không thử lại video này"
                     )
                 time.sleep(RENDER_POLL_SECONDS)
         except BaseException:
@@ -524,8 +542,8 @@ def process_job(job):
 
     if job.get("engine") == "wan2":
         out_path = work / "out.mp4"
-        _log(f"job #{job_id} wan2 (Wan-Animate-2) rendering (stall {RENDER_IDLE_TIMEOUT//60}min) -> {log_path.name}")
-        returncode = _run_render(_wan2_command(job, out_path), log_path, job_id=job_id)
+        returncode = _timed_render(job, _wan2_command(job, out_path), log_path, out_path,
+                                   _ffprobe_duration(job["video_path"]))
         if returncode == RENDER_EXIT_REJECTED:
             raise JobRejected(_tail(log_path, 4))
         if returncode != 0 or not out_path.exists():
@@ -541,13 +559,7 @@ def process_job(job):
     nv = normalize_video(src_video, work, job["out_res"])
     na = normalize_audio(job["audio_path"], work)
     out_path = work / "out.mp4"
-    # Do not impose a wall-clock limit. Long 512 renders can legitimately take many hours;
-    # killing a healthy subprocess because it crossed an estimate loses all completed work.
-    # A stalled subprocess is still stopped if it stops writing logs for too long.
-    _log(
-        f"job #{job_id} normalized; rendering "
-        f"(no time limit, stall {RENDER_IDLE_TIMEOUT//60}min) -> {log_path.name}"
-    )
+    _log(f"job #{job_id} normalized")
 
     cmd = [
         sys.executable, str(ROOT / "render_job.py"),
@@ -559,12 +571,32 @@ def process_job(job):
         "--input_type", job.get("input_type", "real"),
         "--engine", job.get("engine", "musetalk"),
     ]
-    returncode = _run_render(cmd, log_path, job_id=job_id)
+    returncode = _timed_render(job, cmd, log_path, out_path, _ffprobe_duration(na))
 
     if returncode != 0 or not out_path.exists():
         tail = _tail(log_path)
         raise RuntimeError(f"render rc={returncode}; log tail:\n{tail}")
     _finish_job(job, out_path)
+
+
+def _timed_render(job, cmd, log_path, out_path, media_seconds):
+    """Run one video's render under its own limit (render_limits: engine, GPU card, video length).
+    A successful render's time is stored: it is the history the next limits average."""
+    job_id = job["id"]
+    engine = job.get("engine") or "musetalk"
+    gpu = gpu_info.current_gpu_name()
+    limit = render_limits.compute(engine, media_seconds, gpu, gpu_info.gpu_total_gib(),
+                                  db.render_rates(engine, gpu, render_limits.HISTORY))
+    _log(f"job #{job_id} {engine} rendering ({limit.describe(media_seconds)}, "
+         f"stall {RENDER_IDLE_TIMEOUT // 60}min) -> {log_path.name}")
+    # The adapters' own wait limits (MuseTalk 2 h, wan2 6 h) go just above this one, so this one decides.
+    env = {**os.environ, "MUSETALK_MAX_RENDER_SECONDS": str(limit.seconds + 600),
+           "WAN2_MAX_RENDER_SECONDS": str(limit.seconds + 600)}
+    started = time.monotonic()
+    returncode = _run_render(cmd, log_path, job_id=job_id, max_seconds=limit.seconds, env=env)
+    if returncode == 0 and out_path.exists() and media_seconds > 0:
+        db.record_render_timing(job_id, media_seconds, time.monotonic() - started, gpu)
+    return returncode
 
 
 def _finish_job(job, out_path):
@@ -672,6 +704,29 @@ def _tail(path, n=15):
         return "(no log)"
 
 
+def _reset_engine_server(engine, reason="timeout"):
+    """Stop the render server of `engine` after one of its renders ran out of time.
+
+    _run_render already killed the render's process group, which takes LatentSync and TBDub with it
+    (they run inside render_job.py). MuseTalk and wan2 (ComfyUI) run in servers of their own session
+    that keep working the GPU on the abandoned request; MuseTalk would even hand a retry the same
+    in-flight render. The next job that needs the server starts a fresh one (_ensure_server)."""
+    if engine == "musetalk":
+        import musetalk_adapter
+        kill = musetalk_adapter._kill_server
+    elif engine == "wan2":
+        import wan2_adapter
+        kill = wan2_adapter._kill_server
+    else:
+        _log(f"{engine}: render process stopped, no separate server to reset")
+        return
+    try:
+        kill(reason=reason)
+        _log(f"{engine} server reset; GPU health is re-checked before the next job")
+    except Exception as e:  # never let a reset failure take the worker loop down
+        _log(f"reset {engine} server failed (ignored): {e}")
+
+
 def _process_claimed_job(job):
     job_id = job["id"]
     try:
@@ -679,6 +734,10 @@ def _process_claimed_job(job):
     except JobCancelled:
         db.mark_cancelled(job_id)
         _log(f"job #{job_id} cancelled by user")
+    except JobTimedOut as exc:
+        _log(f"job #{job_id} TIMED OUT (not retried): {exc}")
+        _reset_engine_server(job.get("engine") or "musetalk")
+        db.mark_failed(job_id, exc)
     except JobRejected as exc:  # bad input (e.g. no person in the image): a retry would fail the same way
         db.mark_failed(job_id, exc)
         _log(f"job #{job_id} FAILED (not retried): {exc}")
