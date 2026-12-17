@@ -147,3 +147,8 @@ __pycache__/
 .update-state.json
 .update/
 .drive-uploading
+
+# Tạo source Veo 3 (Google Flow): hồ sơ Chrome đã đăng nhập Google + trạng thái + khoá worker
+.veo-browser/
+.veo-browser.json
+.veo_worker.lock

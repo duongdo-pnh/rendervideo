@@ -62,7 +62,7 @@ SRC_IN_DEB = "./usr/lib/byscom-render-desktop/resources/rendervideo-src.tar.gz"
 # Phải có trong gói mã nguồn, không thì không phải bản build của app này (hoặc tải hỏng).
 REQUIRED_IN_SRC = ("backend/app.py", "backend/run.py", "queue_worker.py", "akali_bridge.py",
                    "app_updater.py", "frontend/dist/index.html")
-WORKER_SCRIPTS = ("queue_worker.py", "tts_worker.py", "akali_bridge.py")
+WORKER_SCRIPTS = ("queue_worker.py", "tts_worker.py", "akali_bridge.py", "veo_worker.py")
 BACKEND_PORT = 8000
 # Cài .deb bằng quyền root cho vỏ desktop (desktop/deb/install-update): postinst của gói cho
 # admin (%sudo/%admin) chạy đúng lệnh này không cần mật khẩu.
