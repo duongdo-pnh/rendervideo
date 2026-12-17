@@ -53,7 +53,8 @@ LOGS_DIR = ROOT / "logs"
 _PASSTHROUGH_ENV_VARS = ("HOME", "LANG", "LC_ALL", "TZ", "USER")
 
 # app_updater.py: tự cập nhật app từ thư mục Drive công khai (tự tắt trong bản git checkout).
-_WORKER_SCRIPTS = ("queue_worker.py", "tts_worker.py", "akali_bridge.py", "app_updater.py")
+# veo_worker.py: tạo source Veo 3 qua Google Flow (chỉ làm việc khi có job trong tab Tạo source Veo3).
+_WORKER_SCRIPTS = ("queue_worker.py", "tts_worker.py", "akali_bridge.py", "veo_worker.py", "app_updater.py")
 
 
 def _clean_env() -> dict:
