@@ -124,15 +124,48 @@ def _covered(clips, settings, fps=24.0):
     return assemble.covered_seconds(keeps, fps, int(settings.get("blend_frames", assemble.BLEND_FRAMES)))
 
 
+# Mỗi clip nối tiếp góp tối đa chừng này (n-1 khung của clip 8 giây 24 FPS).
+CHAIN_CLIP_SECONDS = 191 / 24
+# Đoạn chuyển từ khung cuối source về khung đầu (nội suy optical flow) để source lặp lại liền mạch.
+SEAM_FRAMES = _int_env("VEO_SEAM_FRAMES", 18)
+# Độ lệch (continuation.drift) giữa khung cắt cuối và khung đầu clip 1 mà chỗ loop bắt đầu trông như biến hình.
+# Trong cùng một clip ~0,2 (job 10 clip 1); clip cuối Veo 3.1 Lite (bỏ qua khung "Kết thúc"): 0,37-0,42.
+LOOP_WARN = 0.3
+
+
 def _previous(job, clips):
+    """Khung đầu + gợi ý chuyển động cho clip nối tiếp sau: khung nối của clip đang dùng gần nhất, đã xoá chữ
+    Veo và chỉnh màu về ảnh gốc (gửi thẳng khung Veo tạo thì chữ Veo phóng to và màu trôi dần qua các clip)."""
     for clip in reversed(clips):
         if clip.get("use", True):
             path = job_dir(job["id"]) / "clips" / clip["file"]
-            image = continuation.anchor(path)
-            if not image.exists():
+            if not continuation.anchor(path).exists():
                 continuation.restore_anchor(path, clip["qa"]["keep_frames"])
+            image = continuation.next_image(path)
+            if not image.exists():
+                image = continuation.prepare_next(path, job["image_path"])
             return image, clip["qa"]["next_prompt"]
     return job["image_path"], ""
+
+
+def _model_for(settings, final):
+    """Model của lượt tạo: clip cuối (nối tiếp) có thể dùng model riêng — vd. Omni bám khung "Kết thúc",
+    Veo 3.1 Lite thì bỏ qua khung đó."""
+    model = settings.get("model", "fast")
+    return (settings.get("final_model") or model) if final else model
+
+
+def _loop_target(job, clips):
+    """Khung đầu (đã xoá chữ Veo) của clip mở đầu source; None nếu chưa có clip đạt."""
+    first = next((c for c in clips if c.get("use", True)), None)
+    path = job_dir(job["id"]) / "clips" / first["file"] if first else None
+    return continuation.first_frame(path) if path and path.is_file() else None
+
+
+def _needs_final(job, clips):
+    """Clip tiếp theo là clip cuối của chuỗi (prompt nhắc trở về gần tư thế ảnh gốc) khi chỉ còn thiếu một clip."""
+    short = assemble.source_seconds(job["target_seconds"]) - _covered(clips, job["settings"])
+    return short <= CHAIN_CLIP_SECONDS
 
 
 def review_clips(job, clips):
@@ -145,7 +178,8 @@ def review_clips(job, clips):
         for i in sorted(todo):
             image, _ = _previous(job, clips[:i])
             db.update(job["id"], message=f"MediaPipe đang phân tích cuối clip {i+1}")
-            result = continuation.analyze(paths[i], image, lambda: _check_cancel(job["id"]))
+            result = continuation.analyze(paths[i], image, lambda: _check_cancel(job["id"]),
+                                          original=job["image_path"])
             clips[i]["qa"] = result
             if not result["ok"]:
                 clips[i]["use"] = False
@@ -176,6 +210,40 @@ def review_clips(job, clips):
     return new_bad
 
 
+def _check_size(path, settings):
+    """(rộng, cao) nếu clip nhỏ hơn 720p của job, None nếu đủ."""
+    want = assemble.target_size(settings.get("aspect", "9:16"))
+    info = assemble.probe(path)
+    got = (info["width"], info["height"])
+    return got if got[0] < want[0] or got[1] < want[1] else None
+
+
+def _fetch(s, src, dst, settings, job_id, attempts=3):
+    """Tải clip; nếu Flow trả bản xem trước nhỏ hơn 720p thì lấy lại link gốc (không tốn credit). Vẫn nhỏ thì
+    phóng lên 720p để ghép được. Trả về kích thước cũ "WxH" khi đã phóng, None khi clip đủ 720p."""
+    for attempt in range(1, attempts + 1):
+        s.download(src, dst)
+        got = _check_size(dst, settings)
+        if got is None:
+            return None
+        _log(f"job {job_id}: {dst.name} tải về chỉ {got[0]}x{got[1]} (link {src[:90]}…) — "
+             f"lấy lại link gốc ({attempt}/{attempts})")
+        src = s.refetch_src(src) or src
+    small = assemble.fit_size(dst, *assemble.target_size(settings.get("aspect", "9:16")))
+    _log(f"job {job_id}: {dst.name} Flow chỉ trả {small} — đã phóng lên 720p")
+    return small
+
+
+def _fit_clips(job, clips, use):
+    """Clip cũ tải nhầm bản nhỏ (trước khi có _fetch): phóng lên 720p trước khi ghép."""
+    for c in use:
+        path = job_dir(job["id"]) / "clips" / c["file"]
+        if _check_size(path, job["settings"]) is not None:
+            c["upscaled_from"] = assemble.fit_size(path, *assemble.target_size(job["settings"].get("aspect", "9:16")))
+            _log(f"job {job['id']}: {c['file']} chỉ {c['upscaled_from']} — đã phóng lên 720p")
+            db.update(job["id"], clips=clips)
+
+
 def _check_cancel(job_id):
     if db.cancel_requested(job_id):
         raise Cancelled()
@@ -192,15 +260,22 @@ def generate_clips(job):
     needed = job["clips_needed"]
     max_bad = _int_env("VEO_MAX_BAD_CLIPS", 6)
 
-    target = float(job["target_seconds"])
+    target = assemble.source_seconds(job["target_seconds"])  # dài hơn thì lặp source khi ghép
 
     def finished():
         """Đủ số clip và đủ thời lượng (theo điểm quay đầu thật), hoặc đã quá nhiều clip lỗi."""
         nonlocal needed
-        if _bad(clips) >= max_bad and not chain:
+        if chain:
+            short = target - _covered(clips, settings)
+            if short <= 0:
+                return True
+            if _bad(clips) >= max_bad:
+                raise assemble.AssembleError("Đã đạt giới hạn clip lỗi. Kiểm tra chuỗi trước khi tạo tiếp.")
+            needed = _good(clips) + math.ceil(short / CHAIN_CLIP_SECONDS)
+            db.update(job_id, clips_needed=needed)
+            return False
+        if _bad(clips) >= max_bad:
             return True
-        if chain and _bad(clips) >= max_bad and (_good(clips) < needed or _covered(clips, settings) < target):
-            raise assemble.AssembleError("Đã đạt giới hạn clip lỗi. Kiểm tra chuỗi trước khi tạo tiếp.")
         if _good(clips) < needed:
             return False
         short = target - _covered(clips, settings)
@@ -208,9 +283,7 @@ def generate_clips(job):
             return True
         # Clip quay đầu sớm nên ngắn hơn dự tính: tăng số clip cần (hiện trên giao diện) rồi tạo tiếp.
         per_clip = 2 * assemble.expected_keep_seconds(_keep(settings), _turn_min(settings))
-        if chain:
-            per_clip = 191/24
-        elif settings.get("mode") == "hybrid":
+        if settings.get("mode") == "hybrid":
             per_clip = 16
         needed = _good(clips) + max(1, math.ceil(short / per_clip))
         db.update(job_id, clips_needed=needed)
@@ -223,7 +296,7 @@ def generate_clips(job):
         return clips
     clips_dir = job_dir(job_id) / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
-    image, hint = job["image_path"], ""
+    image, hint, final, end = job["image_path"], "", False, None
     policy_failures = job["policy_failures"]
     policy_streak, errors = 0, 0
     max_policy = _int_env("VEO_MAX_POLICY_RETRIES", 4)
@@ -237,12 +310,16 @@ def generate_clips(job):
         _check_cancel(job_id)
         if chain:
             image, hint = _previous(job, clips)
-        progress(f"Mở Google Flow ({_good(clips)}/{needed} clip đạt)")
+            final = _needs_final(job, clips)
+            hint = "\n".join(x for x in (hint, continuation.FINAL_LINE if final else "") if x)
+            # Clip cuối: khung "Kết thúc" = khung đầu của clip 1 (không phải ảnh gốc) -> source về đúng khung mở đầu.
+            end = _loop_target(job, clips) if final else None
+        progress(f"Mở Google Flow ({_good(clips)}/{needed} clip đạt)" + (" · clip cuối" if final else ""))
         try:
             with flow.FlowSession(job_dir(job_id) / "debug", log=_log) as s:
                 s.open_project()
                 flow_info = s.apply_settings(aspect=settings.get("aspect", "9:16"), outputs=outputs,
-                                             model=settings.get("model", "fast")) or {}
+                                             model=_model_for(settings, final)) or {}
                 if chain and s.frame_attached():
                     raise flow.FlowError("Flow còn giữ ảnh cũ, cần mở dự án mới.", step="frame")
                 while not finished():
@@ -259,7 +336,7 @@ def generate_clips(job):
                                                   f"({have + got}/{needed} clip)")
 
                     try:
-                        srcs = s.generate(text, image, expected=outputs, on_wait=waiting)
+                        srcs = s.generate(text, image, expected=outputs, on_wait=waiting, end_image_path=end)
                     except flow.PolicyRejected as e:
                         policy_failures += 1
                         policy_streak += 1
@@ -279,10 +356,16 @@ def generate_clips(job):
                         while (clips_dir / f"clip_{number:02d}.mp4").exists():
                             number += 1
                         name = f"clip_{number:02d}.mp4"
-                        s.download(src, clips_dir / name)
+                        small = _fetch(s, src, clips_dir / name, settings, job_id)
                         clips.append({"file": name, "use": True, "generation": generations,
+                                      **({"upscaled_from": small} if small else {}),
                                       "policy_level": level, "model": flow_info.get("model"),
-                                      "created": time.time(), "motion_prompt": hint})
+                                      "created": time.time(), "motion_prompt": hint, "final": final,
+                                      # bắt đầu từ ảnh gốc hoặc khung nối đã xử lý (prepare_next): màu và
+                                      # vị trí đầu clip đã đúng ảnh gốc, nên clip trước được kéo dần về đó
+                                      "prepared": chain,
+                                      # ảnh đầu vào gửi Flow: đo màu khung đầu lệch bao nhiêu (Omni đổi màu)
+                                      **({"start": str(image)} if chain else {})})
                         db.update(job_id, clips=clips)
                     progress(f"Lượt {generations}: đang tự kiểm clip")
                     if review_clips(job, clips):
@@ -311,6 +394,45 @@ def generate_clips(job):
     return clips
 
 
+def _ramps(path, clip, job, frame_count=None, target=None):
+    """(màu, vị trí) kéo khung cuối được giữ của clip về ảnh gốc: ((gain, shift) | None, ma trận 2x3 | None).
+    frame_count: số khung giữ khác điểm nối đã lưu (clip cuối cắt lại để loop).
+    target: ảnh đích thay ảnh gốc (clip cuối: khung đầu clip 1, nơi source lặp lại)."""
+    import cv2
+    try:
+        if frame_count:
+            cap = cv2.VideoCapture(str(path))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_count - 1)
+            ok, frame = cap.read()
+            cap.release()
+            if not ok:
+                raise RuntimeError("không đọc được khung cắt")
+        else:
+            anchor = continuation.anchor(path)
+            if not anchor.exists():
+                continuation.restore_anchor(path, clip["qa"]["keep_frames"])
+            frame = continuation.read_image(anchor)
+        target = target or job["image_path"]
+        return (continuation.color_transfer(frame, continuation.read_image(target)),
+                continuation.body_transform(frame, target))
+    except Exception as e:
+        _log(f"job {job['id']}: không chỉnh được màu/vị trí {Path(path).name}: {e}")
+        return None, None
+
+
+def _start_ramp(path, clip, job):
+    """(gain, shift) đưa màu khung đầu clip về ảnh đầu vào đã gửi Flow. Veo 3.1 Lite giữ nguyên ảnh đó (gần như
+    không chỉnh), Omni vẽ lại cả khung đầu (vd. ngả đỏ): không chỉnh thì chỗ nối nhảy màu. None nếu không đo được."""
+    start = clip.get("start")
+    if not start or not Path(start).is_file():
+        return None
+    try:
+        return continuation.color_transfer(continuation.read_image(path), continuation.read_image(start))
+    except Exception as e:
+        _log(f"job {job['id']}: không đo được màu khung đầu {Path(path).name}: {e}")
+        return None
+
+
 def assemble_job(job, clips):
     job_id = job["id"]
     use = [c for c in clips if c.get("use", True)]
@@ -330,13 +452,31 @@ def assemble_job(job, clips):
         _check_cancel(job_id)
         db.update(job_id, message=f"Xuất video trên CPU · {done}/{total} khung")
 
+    _fit_clips(job, clips, use)
     paths = [job_dir(job_id) / "clips" / c["file"] for c in use]
     if chain:
-        parts = [(path, c["qa"]["keep_frames"]) for path, c in zip(paths, use)]
-        info = render.render(parts, out, settings, encoding)
+        # Màu mỗi clip được kéo dần về ảnh gốc tới khung nối, khớp với ảnh nối đã chỉnh màu mà clip sau bắt đầu.
+        # Chỉ kéo màu/vị trí một clip về ảnh gốc khi clip sau bắt đầu từ khung đã xử lý (job cũ: khung thô, kéo
+        # thì chỗ nối nhảy) — và clip cuối (về khung đầu để loop).
+        # Clip 1 giữ nguyên màu khung đầu: đó là khung mở đầu source, nơi clip cuối quay về.
+        target = _loop_target(job, use) or job["image_path"]
+        parts = [(path, c["qa"]["keep_frames"],
+                  *(_ramps(path, c, job, target=target) if i == len(use) - 1 else
+                    _ramps(path, c, job) if use[i + 1].get("prepared") else (None, None)),
+                  _start_ramp(path, c, job) if i else None)
+                 for i, (path, c) in enumerate(zip(paths, use))]
+        # Loop: cắt clip cuối ở khung giống khung đầu clip 1 nhất, kéo màu/vị trí về khung đó, rồi nội suy về khung
+        # đầu (không nhờ Veo quay về).
+        last, keep, start = parts[-1][0], parts[-1][1], parts[-1][4]
+        cut, gone = continuation.loop_cut(last, target, keep, move=parts[-1][3])
+        parts[-1] = (last, cut, *_ramps(last, use[-1], job, frame_count=cut, target=target), start)
+        _log(f"job {job_id}: loop cắt {last.name} ở khung {cut}/{keep} (lệch khung đầu clip 1 {gone:.2f})")
+        info = render.render(parts, out, settings, encoding, seam_frames=SEAM_FRAMES)
+        info["loop_cut"] = {"clip": last.name, "frames": cut, "drift": round(gone, 3)}
     else:
         raw = out.with_name("source.raw.mp4") if post else out
-        info = assemble.assemble(paths, raw, target_seconds=job["target_seconds"], keep_seconds=_keep(settings),
+        info = assemble.assemble(paths, raw, target_seconds=assemble.source_seconds(job["target_seconds"]),
+                                 keep_seconds=_keep(settings),
                                  blend_frames=int(settings.get("blend_frames", assemble.BLEND_FRAMES)),
                                  work_dir=str(job_dir(job_id) / "work"), progress=progress,
                                  turn_min_seconds=_turn_min(settings), turns=_turns(use, settings))
@@ -348,8 +488,20 @@ def assemble_job(job, clips):
                 raw.unlink(missing_ok=True)
     _check_cancel(job_id)
     note = f"Xong: source {info['duration']:.1f}s từ {info['clips_used']} clip"
-    if chain and info["duration"] < job["target_seconds"]:
-        note += " · ngắn hơn mục tiêu, có thể tạo thêm clip"
+    target = float(job["target_seconds"])
+    if info["duration"] < target - 0.05:
+        db.update(job_id, message=f"Lặp source {info['duration']:.1f}s cho đủ {target:g}s")
+        looped = out.with_name("source.loop.mp4")
+        assemble.loop_to(out, looped, target)
+        os.replace(looped, out)
+        info.update(source_seconds=info["duration"], duration=round(target, 3), looped=True)
+        note += f" · lặp lại cho đủ {target:g}s"
+    gone = info.get("loop_cut", {}).get("drift")
+    if gone is not None and gone > LOOP_WARN:
+        # Nội suy chỗ nối giữa hai tư thế khác xa nhau trông như biến hình.
+        note += f" · chỗ lặp lại lệch khung đầu clip 1 nhiều ({gone:.2f}), có thể thấy biến hình"
+        if "omni" not in str(use[-1].get("model") or "").lower():
+            note += ": chọn Omni cho clip cuối để clip cuối về đúng khung đầu"
     if settings.get("clean_logo"):
         note += f" · xử lý nền xanh {info['cleaned_frames']} khung"
     if info["pairs"] > len(use):

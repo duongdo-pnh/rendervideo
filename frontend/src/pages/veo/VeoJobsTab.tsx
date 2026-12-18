@@ -31,6 +31,9 @@ const STATUS: Record<VeoJobStatus, { label: string; tone: 'neutral' | 'brand' | 
 }
 const STOPPED: VeoJobStatus[] = ['done', 'failed', 'cancelled']
 
+
+const MODEL_NAMES: Record<string, string> = { lite: 'Veo 3.1 Lite', fast: 'Veo Fast', quality: 'Veo Quality', omni: 'Omni 1.2 Flash' }
+
 export function VeoJobsTab() {
   const [jobs, setJobs] = useState<VeoJob[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -122,7 +125,7 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
             <span className="text-xs text-slate-400">{job.created_at}</span>
           </div>
           <p className="text-xs text-slate-500">
-            {chain ? 'Nối tiếp' : job.settings.mode === 'hybrid' ? 'Đảo chiều MediaPipe' : 'Xuôi + đảo ngược'} · {job.settings.interpolate ? 30 : 24} FPS{job.settings.clean_logo && ' · Xử lý nền xanh'} · Mục tiêu {job.target_seconds}s · {progress}/{job.clips_needed} clip đạt{bad > 0 && ` (đã loại ${bad} clip lỗi)`} · {job.settings.aspect} · Veo {job.settings.model === 'fast' ? 'Fast' : 'Quality'}
+            {chain ? 'Nối tiếp' : job.settings.mode === 'hybrid' ? 'Đảo chiều MediaPipe' : 'Xuôi + đảo ngược'} · {job.settings.interpolate ? 30 : 24} FPS{job.settings.clean_logo && ' · Xử lý nền xanh'} · Mục tiêu {job.target_seconds}s · {progress}/{job.clips_needed} clip đạt{bad > 0 && ` (đã loại ${bad} clip lỗi)`} · {job.settings.aspect} · {MODEL_NAMES[job.settings.model] ?? job.settings.model}{job.settings.final_model && ` (clip cuối: ${MODEL_NAMES[job.settings.final_model] ?? job.settings.final_model})`}
             {job.generations > 0 && ` · ${job.generations} lượt gửi`}
             {job.policy_failures > 0 && ` · bị từ chối chính sách ${job.policy_failures} lần`}
           </p>

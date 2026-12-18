@@ -45,6 +45,7 @@ UI_TEXT = {
     "model_menu": r"nhóm mô hình|model",
     "res_720": r"^\s*720p\s*$",
     "start_slot": r"^\s*(bắt đầu|start)\s*$",
+    "end_slot": r"^\s*(kết\s*thúc|end)\s*$",
     "upload": r"tải nội dung|tải lên|upload",
     "add_to_prompt": r"thêm vào câu lệnh|add to prompt",
     "prompt_box": r"bạn muốn tạo|what do you want|create",
@@ -52,11 +53,15 @@ UI_TEXT = {
     "failed": r"không thành công|thất bại|failed|something went wrong|đã xảy ra lỗi|couldn.t generate|"
               r"không thể tạo|unable to generate",
     "policy": r"violat|vi phạm|polic|chính sách|guidelines|nguyên tắc|unsafe|không an toàn",
-    "out_of_credits": r"hết tín dụng|không đủ tín dụng|out of credits|not enough credits|insufficient credits",
+    # Không khớp banner cảnh báo "Bạn sắp dùng hết tín dụng…" / "almost out of credits" (vẫn còn tín dụng).
+    "out_of_credits": r"(?<!sắp dùng )(?<!sắp )hết tín dụng|không đủ tín dụng|(?<!almost )(?<!nearly )out of credits|"
+                      r"not enough credits|insufficient credits",
 }
 
 # Model theo lựa chọn của job, thử lần lượt (gói Google khác nhau có model khác nhau).
 MODEL_PREFS = {
+    "lite": (r"veo.*lite", r"veo.*fast", r"veo"),
+    "omni": (r"omni",),
     "fast": (r"veo.*fast", r"veo.*lite", r"veo"),
     "quality": (r"veo.*quality", r"veo.*fast", r"veo.*lite", r"veo"),
 }
@@ -118,22 +123,38 @@ def find_chrome():
     return str(found[0]) if found else None
 
 
-def display_env():
-    """Biến môi trường màn hình. Worker chạy từ systemd nên thường thiếu DISPLAY: lấy từ phiên
-    đồ hoạ qua `systemctl --user show-environment`. Rỗng = chưa có ai đăng nhập màn hình."""
-    keys = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
-    env = {k: os.environ[k] for k in keys if os.environ.get(k)}
+SESSION_KEYS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+
+
+def session_env():
+    """Biến môi trường của phiên đăng nhập Ubuntu (màn hình + D-Bus).
+
+    Worker được backend chạy với môi trường rút gọn (không có XDG_RUNTIME_DIR, D-Bus), nên
+    `systemctl --user` không gọi được nếu không tự điền /run/user/<uid>. Thiếu D-Bus thì Chrome không
+    mở được keyring → không giải mã được cookie → mất đăng nhập Google (Flow hiện trang giới thiệu)."""
+    env = {k: os.environ[k] for k in SESSION_KEYS if os.environ.get(k)}
+    run = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    if run.is_dir():
+        env.setdefault("XDG_RUNTIME_DIR", str(run))
+        if (run / "bus").exists():
+            env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={run / 'bus'}")
     if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
         return env
     try:
         out = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True,
-                             timeout=5).stdout
+                             timeout=5, env={**os.environ, **env}).stdout
     except (OSError, subprocess.SubprocessError):
         return env
     for line in out.splitlines():
         k, _, v = line.partition("=")
-        if k in keys and v:
+        if k in SESSION_KEYS and v:
             env.setdefault(k, v)
+    return env
+
+
+def display_env():
+    """Như session_env() nhưng rỗng khi không có màn hình (chưa ai đăng nhập màn hình Ubuntu)."""
+    env = session_env()
     return env if (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")) else {}
 
 
@@ -181,25 +202,25 @@ def stop_browser():
     STATE_FILE.unlink(missing_ok=True)
 
 
-def ensure_browser(visible=False, url=FLOW_URL):
-    """Mở Chrome của Veo nếu chưa mở. visible=True: bắt buộc có cửa sổ (để người dùng đăng nhập);
-    nếu Chrome đang chạy ẩn thì mở lại có cửa sổ. Trả về "visible" | "headless"."""
-    state = _read_state()
-    running = browser_info() is not None
-    if running and (not visible or state.get("mode") == "visible"):
-        return state.get("mode") or "visible"
-    if running:
-        stop_browser()
+# Đăng nhập lưu bằng khoá "basic" của Chrome (trong hồ sơ riêng của app) thay vì keyring Ubuntu:
+# keyring chỉ mở khi có người đăng nhập màn hình + D-Bus đúng, thiếu là Chrome mất phiên Google.
+STORE_MARKER = "veo-password-store-basic"
 
-    chrome = find_chrome()
-    if not chrome:
-        raise FlowError("Máy chưa có Google Chrome / Chromium. Cài Chrome rồi thử lại.", step="browser",
-                        retryable=False)
-    disp = display_env()
-    if visible and not disp:
-        raise FlowError("Không tìm thấy màn hình: cần đăng nhập vào màn hình Ubuntu của máy này để mở "
-                        "cửa sổ trình duyệt.", step="browser", retryable=False)
-    headless = not disp or os.environ.get("VEO_HEADLESS", "").strip() == "1" and not visible
+
+def _user_agent(chrome):
+    """UA của Chrome thường: Chrome ẩn mặc định ghi "HeadlessChrome", Google có thể chặn/đăng xuất."""
+    try:
+        out = subprocess.run([chrome, "--version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    m = re.search(r"(\d+)\.\d+\.\d+\.\d+", out)
+    major = m.group(1) if m else "140"
+    return (f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+            f"Chrome/{major}.0.0.0 Safari/537.36")
+
+
+def _launch(chrome, headless, url):
+    session = session_env()
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     args = [
@@ -212,16 +233,18 @@ def ensure_browser(visible=False, url=FLOW_URL):
         "--disable-session-crashed-bubble",
         "--window-size=1440,1000",
     ]
+    args.append("--password-store=basic")
     if headless:
-        args += ["--headless=new"]
+        args += ["--headless=new", f"--user-agent={_user_agent(chrome)}"]
     args.append(url)
     env = {k: os.environ[k] for k in ("HOME", "LANG", "LC_ALL", "TZ", "USER", "PATH") if k in os.environ}
-    env.update(disp)
+    env.update({} if headless else session)
     with open(LOG_FILE, "ab") as log:
         proc = subprocess.Popen(args, stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env,
                                 start_new_session=True)
     mode = "headless" if headless else "visible"
-    STATE_FILE.write_text(json.dumps({"pid": proc.pid, "mode": mode, "started": time.time()}))
+    state = {k: v for k, v in _read_state().items() if k in ("logged_in", "checked_at", "account")}
+    STATE_FILE.write_text(json.dumps({**state, "pid": proc.pid, "mode": mode, "started": time.time()}))
     for _ in range(100):
         if browser_info() is not None:
             return mode
@@ -229,6 +252,52 @@ def ensure_browser(visible=False, url=FLOW_URL):
             break
         time.sleep(0.2)
     raise FlowError(f"Không mở được Chrome (xem {LOG_FILE.name}).", step="browser")
+
+
+def _use_basic_store():
+    """Hồ sơ cũ khoá cookie bằng keyring: chuyển sang khoá "basic" thì phải đăng nhập Google lại 1 lần
+    (đã thử chép cookie sang: Google không nhận vì phiên gắn với khoá của Chrome)."""
+    marker = PROFILE_DIR / STORE_MARKER
+    if not marker.exists():
+        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        marker.write_text("1")
+        state = _read_state()
+        if state.get("logged_in"):
+            state.update(logged_in=None, checked_at=None)
+            STATE_FILE.write_text(json.dumps(state))
+
+
+def ensure_browser(visible=False, url=FLOW_URL):
+    """Mở Chrome của Veo nếu chưa mở. Mặc định chạy ẩn (nền); visible=True: có cửa sổ để người dùng
+    đăng nhập — nếu Chrome đang chạy ẩn thì mở lại có cửa sổ. Trả về "visible" | "headless"."""
+    state = _read_state()
+    running = browser_info() is not None
+    marker = (PROFILE_DIR / STORE_MARKER).exists()
+    if running and marker and (not visible or state.get("mode") == "visible"):
+        return state.get("mode") or "visible"
+
+    chrome = find_chrome()
+    if not chrome:
+        raise FlowError("Máy chưa có Google Chrome / Chromium. Cài Chrome rồi thử lại.", step="browser",
+                        retryable=False)
+    disp = display_env()
+    if visible and not disp:
+        raise FlowError("Không tìm thấy màn hình: cần đăng nhập vào màn hình Ubuntu của máy này để mở "
+                        "cửa sổ trình duyệt.", step="browser", retryable=False)
+    _use_basic_store()
+    if browser_info() is not None:
+        stop_browser()
+    # VEO_HEADLESS=0: worker cũng mở có cửa sổ (để xem nó làm gì), cần có màn hình.
+    headless = not visible and not (disp and os.environ.get("VEO_HEADLESS", "").strip() == "0")
+    return _launch(chrome, headless, url)
+
+
+def go_background():
+    """Sau khi đăng nhập xong trong cửa sổ: đóng cửa sổ, chạy Chrome ẩn với cùng hồ sơ."""
+    if browser_info() is not None and _read_state().get("mode") == "visible":
+        stop_browser()
+        return ensure_browser(visible=False)
+    return _read_state().get("mode")
 
 
 def browser_status():
@@ -318,6 +387,7 @@ class FlowSession:
         self.page = None
         self.model_name = None
         self.credits = None
+        self._src_tiles = {}
 
     # -- vòng đời
     def __enter__(self):
@@ -405,6 +475,8 @@ class FlowSession:
             state = _login_state(self.page)
             if state is None:
                 time.sleep(1)
+        if state is None and self.page.locator('a[href*="accounts.google.com/ServiceLogin"]').count():
+            state = False  # trang giới thiệu Flow có nút “Đăng nhập” (ẩn) = phiên Google đã mất
         if state is False:
             _remember_login(False)
             raise NotLoggedIn(debug=self.snapshot("login"))
@@ -498,35 +570,53 @@ class FlowSession:
         self.fail("settings", f"Tài khoản Flow không có model Veo (chỉ có: {', '.join(names) or 'không rõ'}).",
                   retryable=False)
 
-    # -- ảnh khung đầu
+    # -- ảnh khung đầu / khung cuối
+    def frames_attached(self):
+        """Số ảnh đã gắn vào ô soạn prompt (khung "Bắt đầu" và "Kết thúc")."""
+        return int(self.page.evaluate(
+            f"() => {{ const c = ({_COMPOSER_JS})(); if (!c) return 0;"
+            " return Array.from(c.querySelectorAll('img')).filter(i => i.naturalWidth > 40).length; }"))
+
     def frame_attached(self):
         """Ô "Bắt đầu" đã có ảnh chưa (ảnh nằm trong ô soạn prompt)."""
-        return bool(self.page.evaluate(
-            f"() => {{ const c = ({_COMPOSER_JS})(); if (!c) return false;"
-            " return Array.from(c.querySelectorAll('img')).some(i => i.naturalWidth > 40); }"))
+        return self.frames_attached() > 0
 
-    def upload_first_frame(self, image_path):
-        if self.frame_attached():
-            return
-        slot = self._wait_role("button", "start_slot", 10)
+    def _upload_frame(self, slot_key, label, image_path, want):
+        """Bấm ô khung hình `slot_key`, tải ảnh lên, gắn vào câu lệnh; chờ đủ `want` ảnh trong ô soạn."""
+        slot = self._wait_role("button", slot_key, 10)
         if slot is None:
-            self.fail("frame", "Không thấy ô “Bắt đầu” (khung hình đầu) trên Flow.")
+            self.fail("frame", f"Không thấy ô “{label}” trên Flow.")
         slot.click()
-        upload = self._wait_role("button", "upload", 10)
+        # Chỉ tìm trong hộp "Chọn một hình ảnh khung": sau lần tải đầu, thanh công cụ trên cùng của Flow cũng
+        # có nút "tải lên" nằm dưới lớp phủ của hộp này (bấm vào đó thì lớp phủ chặn).
+        dialog = self.page.locator(".cdk-overlay-container")
+        dialog = dialog if dialog.count() else None  # không có lớp hộp thoại: tìm trên cả trang
+        upload = self._wait_role("button", "upload", 10, scope=dialog)
         if upload is None:
             self.fail("frame", "Không thấy nút tải ảnh lên trong hộp chọn khung hình.")
         with self.page.expect_file_chooser(timeout=15_000) as fc:
             upload.click()
         fc.value.set_files(str(image_path))
-        add = self._wait_role("button", "add_to_prompt", 90)
+        add = self._wait_role("button", "add_to_prompt", 90, scope=dialog)
         if add is None:
             self.fail("frame", "Tải ảnh lên Flow nhưng không thấy nút “Thêm vào câu lệnh”.")
         add.click()
         end = time.time() + 30
-        while time.time() < end and not self.frame_attached():
+        while time.time() < end and self.frames_attached() < want:
             time.sleep(0.5)
-        if not self.frame_attached():
-            self.fail("frame", "Đã chọn ảnh nhưng Flow không gắn vào ô khung hình đầu.")
+        if self.frames_attached() < want:
+            self.fail("frame", f"Đã chọn ảnh nhưng Flow không gắn vào ô “{label}”.")
+
+    def upload_first_frame(self, image_path):
+        if self.frame_attached():
+            return
+        self._upload_frame("start_slot", "Bắt đầu", image_path, 1)
+
+    def upload_last_frame(self, image_path):
+        """Khung "Kết thúc": Veo tạo video đi từ khung đầu tới đúng ảnh này (dùng để source loop khớp khung đầu)."""
+        if self.frames_attached() >= 2:
+            return
+        self._upload_frame("end_slot", "Kết thúc", image_path, 2)
 
     # -- tạo video
     def fill_prompt(self, prompt):
@@ -604,12 +694,14 @@ class FlowSession:
             time.sleep(1)
         return None
 
-    def generate(self, prompt, image_path, expected, timeout=None, on_wait=None):
-        """Một lượt tạo: gắn ảnh đầu, nhập prompt, bấm tạo, chờ các ô video mới. Trả về link mp4 của các
-        video xong. Không video nào xong mà có ô báo vi phạm chính sách -> PolicyRejected."""
+    def generate(self, prompt, image_path, expected, timeout=None, on_wait=None, end_image_path=None):
+        """Một lượt tạo: gắn ảnh đầu (và ảnh cuối nếu có), nhập prompt, bấm tạo, chờ các ô video mới. Trả về
+        link mp4 của các video xong. Không video nào xong mà có ô báo vi phạm chính sách -> PolicyRejected."""
         timeout = timeout or float(os.environ.get("VEO_GENERATE_TIMEOUT", "900"))
         self._close_popups()
         self.upload_first_frame(image_path)
+        if end_image_path:
+            self.upload_last_frame(end_image_path)
         self.fill_prompt(prompt)
         self._mark_tiles()
         if _rx("out_of_credits").search(self.body_text()):
@@ -632,6 +724,7 @@ class FlowSession:
                     src = self._tile_video_src(tile)
                     if src and src not in srcs.values():
                         srcs[tid] = src
+                        self._src_tiles[src] = tid
             if on_wait:
                 on_wait(int(time.time() - start), len(srcs))
             live = set(ids)
@@ -649,6 +742,19 @@ class FlowSession:
                 self.fail("generate", "Flow báo tạo video không thành công.")
             self.fail("generate", f"Quá {int(timeout // 60)} phút mà Flow chưa trả video.")
         return list(srcs.values())
+
+    def refetch_src(self, src, wait=10):
+        """Link mp4 mới cho ô đã trả `src` (vd. lần trước chỉ lấy được bản xem trước độ phân giải thấp).
+        Không tạo video mới, không tốn credit."""
+        tid = self._src_tiles.get(src)
+        tile = self._tile(tid) if tid else None
+        if tile is None or tile.count() == 0:
+            return None
+        time.sleep(wait)
+        new = self._tile_video_src(tile)
+        if new:
+            self._src_tiles[new] = tid
+        return new
 
     def download(self, src, dst):
         """Tải video về file. Link https: dùng cookie của trình duyệt (theo chuyển hướng); blob: đọc trong trang."""

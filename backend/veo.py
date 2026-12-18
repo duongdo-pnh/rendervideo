@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 JOBS_DIR = ROOT / "uploads" / "veo"
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 ASPECTS = ("9:16", "16:9")
-MODELS = ("fast", "quality")
+# lite = Veo 3.1 Lite, omni = Omni 1.2 Flash (Flow); fast/quality cho gói có Veo Fast/Quality.
+MODELS = ("lite", "fast", "quality", "omni")
 MIN_SECONDS, MAX_SECONDS = 10, 600
 
 _db_ready = False
@@ -111,7 +112,7 @@ def status():
         "defaults": {
             "target_seconds": 90,
             "aspect": "9:16",
-            "model": "fast",
+            "model": "lite",
             "outputs": 2,
             "keep_seconds": round(assemble.KEEP_SECONDS, 3),
             "turn_min_seconds": assemble.TURN_MIN_SECONDS,
@@ -135,7 +136,8 @@ def check_browser():
     if not _playwright_ready():
         raise HTTPException(409, "Máy chưa cài Playwright — chờ app cập nhật xong thư viện rồi thử lại.")
     try:
-        flow.check_login()
+        if flow.check_login() and not _db().any_active():
+            flow.go_background()  # đăng nhập xong: đóng cửa sổ, Chrome chạy nền (ẩn) cho các job
     except flow.FlowError as e:
         raise HTTPException(422, str(e)) from None
     except Exception as e:
@@ -225,7 +227,8 @@ async def create_job(
     prompt: str = Form(""),
     template_id: Optional[int] = Form(None),
     aspect: str = Form("9:16"),
-    model: str = Form("fast"),
+    model: str = Form("lite"),
+    final_model: str = Form(""),
     outputs: int = Form(2),
     keep_seconds: float = Form(assemble.KEEP_SECONDS),
     blend_frames: int = Form(assemble.BLEND_FRAMES),
@@ -245,8 +248,8 @@ async def create_job(
         turn_min_seconds, keep_seconds = 4.0, 8.0
     if aspect not in ASPECTS:
         raise HTTPException(422, "Tỉ lệ khung chỉ nhận 9:16 hoặc 16:9.")
-    if model not in MODELS:
-        raise HTTPException(422, "Model chỉ nhận fast hoặc quality.")
+    if model not in MODELS or (final_model and final_model not in MODELS):
+        raise HTTPException(422, f"Model chỉ nhận: {', '.join(MODELS)}.")
     if not 1 <= outputs <= 4:
         raise HTTPException(422, "Số video mỗi lượt phải từ 1 đến 4.")
     if mode == "continuation":
@@ -271,13 +274,17 @@ async def create_job(
     settings = {"aspect": aspect, "model": model, "outputs": outputs, "keep_seconds": keep_seconds,
                 "blend_frames": blend_frames, "turn_min_seconds": turn_min_seconds}
     settings.update(mode=mode, interpolate=interpolate, clean_logo=clean_logo)
+    if mode == "continuation" and final_model and final_model != model:
+        settings["final_model"] = final_model
+    # Veo chỉ tạo source tối đa assemble.SOURCE_MAX_SECONDS (60 s); video dài hơn thì lặp source khi ghép.
+    source = assemble.source_seconds(target_seconds)
     if mode == "hybrid":
         # Bắt đầu từ số tối thiểu, tăng dần theo thời lượng thực đã phân tích.
-        needed = assemble.pairs_needed(target_seconds, 8, 24.0, blend_frames)
+        needed = assemble.pairs_needed(source, 8, 24.0, blend_frames)
     elif mode == "continuation":
-        needed = math.ceil((target_seconds * 24 - 1) / 191)
+        needed = math.ceil((source * 24 - 1) / 191)
     else:
-        needed = assemble.pairs_needed(target_seconds, keep_seconds, 24.0, blend_frames, turn_min_seconds)
+        needed = assemble.pairs_needed(source, keep_seconds, 24.0, blend_frames, turn_min_seconds)
     staging = JOBS_DIR / f".new-{uuid.uuid4().hex}"
     staging.mkdir(parents=True, exist_ok=True)
     img_name = f"input{ext}"

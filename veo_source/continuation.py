@@ -1,11 +1,208 @@
-"""Chọn khung nối và mô tả chuyển động bằng MediaPipe Holistic trên CPU."""
+"""Chọn khung nối và mô tả chuyển động bằng MediaPipe Holistic trên CPU.
+
+Nối tiếp nhiều clip làm lỗi tích tụ: mỗi clip bắt đầu từ khung cuối do Veo tạo ở clip trước. Đo trên một job
+12 clip (18/12/2026): chữ "Veo" nhỏ ở góc bị Veo vẽ lại thành chữ to từ clip thứ 4; màu lệch tăng đều
+(ΔE trung bình 0,8 ở clip 1 -> 47 ở clip 11, độ bão hoà +2,5 mỗi clip); sản phẩm cầm trên tay mất ở clip 11.
+Vì vậy trước khi gửi khung nối cho Veo: xoá chữ Veo (clean_watermark) và đưa màu về ảnh gốc (prepare_next);
+clip có khung cuối lệch xa ảnh gốc (drift > DRIFT_MAX) bị loại.
+
+Loop: KHÔNG nhờ Veo quay về ảnh gốc. Thử khung "Kết thúc" = ảnh gốc (18/12, Veo 3.1 Lite): 6/6 clip cuối không
+về ảnh gốc (lệch ~27,5, START_MAX = 3), mỗi lần mất 10 tín dụng. Thay vào đó khi ghép: cắt clip cuối ở khung
+giống ảnh gốc nhất trong 3 s cuối (loop_cut) rồi nội suy optical flow về khung đầu (render, seam_frames).
+"""
+import os
 from pathlib import Path
 
 from . import assemble, quality
 
+# Hình khác ảnh gốc (độ sáng đã chuẩn hoá nên không tính màu), 72x128. Job 18/12: clip 1: 0,12; clip 8 (còn
+# sản phẩm): 0,48; clip 11 (mất sản phẩm): 0,64.
+DRIFT_MAX = float(os.environ.get("VEO_DRIFT_MAX", "0.5"))
+# Clip cuối: tìm điểm cắt trong chừng này giây cuối phần giữ; hơi ưu tiên cắt muộn (giữ nhiều chuyển động hơn).
+LOOP_SEARCH_SECONDS = 3.0
+LOOP_LATE_BONUS = 0.01  # điểm drift mỗi giây cắt sớm hơn
+# Chữ "Veo" nhỏ ở góc dưới phải, khung 720p: cách mép phải 8–44 px, mép dưới 10–32 px (render.clean_green).
+WATERMARK_BOX = (48, 36, 4, 6)  # trái, trên, phải, dưới (tính từ mép phải/dưới), có lề
+# Giới hạn chỉnh màu: chỉ sửa trôi màu, không bẻ màu khi khung khác ảnh gốc vì nội dung đổi.
+GAIN_RANGE = (0.75, 1.33)
+SHIFT_MAX = 25.0
+
 
 def anchor(path):
     return Path(path).with_suffix(".end.png")
+
+
+def next_image(path):
+    """Ảnh gửi Veo làm khung đầu của clip sau: khung nối đã xoá chữ Veo và chỉnh màu về ảnh gốc."""
+    return Path(path).with_suffix(".next.png")
+
+
+def first_frame(path):
+    """Khung đầu của clip (đã xoá chữ Veo) -> `<clip>.first.png`: khung "Kết thúc" cho clip cuối, để source
+    kết thúc đúng khung mở đầu và lặp lại liền mạch."""
+    import cv2
+    out = Path(path).with_suffix(".first.png")
+    if not out.exists():
+        cap = cv2.VideoCapture(str(path))
+        ok, frame = cap.read()
+        cap.release()
+        if not ok:
+            raise ValueError(f"Không đọc được khung đầu của {Path(path).name}")
+        cv2.imwrite(str(out), clean_watermark(frame))
+    return out
+
+
+def clean_watermark(frame):
+    """Xoá chữ "Veo" nhỏ ở góc dưới phải (inpaint). Không xoá thì Veo vẽ lại nó thành chữ to ở clip sau."""
+    import cv2
+    import numpy as np
+    h, w = frame.shape[:2]
+    scale = min(w, h) / 720
+    left, top, right, bottom = (round(v * scale) for v in WATERMARK_BOX)
+    mask = np.zeros((h, w), np.uint8)
+    mask[h-top:h-bottom, w-left:w-right] = 255
+    return cv2.inpaint(frame, mask, 5, cv2.INPAINT_TELEA)
+
+
+def _lab_stats(frame):
+    import cv2
+    import numpy as np
+    small = cv2.resize(frame, (90, 160), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32).reshape(-1, 3)
+    return lab.mean(0), lab.std(0) + 1e-3
+
+
+def color_transfer(frame, reference):
+    """(gain, shift) theo từng kênh LAB để màu `frame` về màu `reference` (có giới hạn)."""
+    import numpy as np
+    mu, sd = _lab_stats(frame)
+    mu_r, sd_r = _lab_stats(reference)
+    gain = np.clip(sd_r / sd, *GAIN_RANGE)
+    # Màu trung bình sau khi chỉnh = của ảnh gốc, nhưng dịch tối đa SHIFT_MAX mỗi kênh.
+    moved = np.clip(mu_r - mu, -SHIFT_MAX, SHIFT_MAX)
+    return gain, mu + moved - gain * mu
+
+
+def apply_transfer(frame, gain, shift, t=1.0):
+    """Áp (gain, shift) với cường độ t (0 = giữ nguyên, 1 = đủ)."""
+    import cv2
+    import numpy as np
+    if t <= 0:
+        return frame
+    g = 1 + t * (np.asarray(gain) - 1)
+    b = t * np.asarray(shift)
+    lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB).astype(np.float32)
+    lab = lab * g + b
+    return cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+
+def mix_transfer(start, end, t):
+    """(gain, shift) đi dần từ `start` (t=0) tới `end` (t=1); None = giữ nguyên màu."""
+    import numpy as np
+    g0, b0 = start if start is not None else (1.0, 0.0)
+    g1, b1 = end if end is not None else (1.0, 0.0)
+    return (np.asarray(g0) + t * (np.asarray(g1) - np.asarray(g0)),
+            np.asarray(b0) + t * (np.asarray(b1) - np.asarray(b0)))
+
+
+def read_image(path, size=None):
+    """Ảnh (hoặc khung đầu video) dạng BGR, đổi cỡ nếu cần."""
+    import cv2
+    img = cv2.imread(str(path))
+    if img is None:
+        cap = cv2.VideoCapture(str(path))
+        ok, img = cap.read()
+        cap.release()
+        if not ok:
+            raise assemble.AssembleError(f"Không đọc được ảnh {Path(path).name}")
+    if size and (img.shape[1], img.shape[0]) != tuple(size):
+        img = cv2.resize(img, tuple(size), interpolation=cv2.INTER_AREA)
+    return img
+
+
+def drift(frame, reference):
+    """Hình khác ảnh gốc bao nhiêu (tư thế, vị trí, sản phẩm), không tính màu: độ sáng chuẩn hoá, 72x128."""
+    import cv2
+    import numpy as np
+
+    def norm(img):
+        lum = cv2.cvtColor(cv2.resize(img, (72, 128), interpolation=cv2.INTER_AREA),
+                           cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
+        return (lum - lum.mean()) / (lum.std() + 1e-6)
+    return float(np.abs(norm(frame) - norm(reference)).mean())
+
+
+# Neo vị trí: người mẫu trôi dần trong khung (job 18/12: vai lệch +13 px ở clip 1 -> +40 px ở clip 5-8, cỡ người
+# giữ 0,96-1,0). Chỉ dịch (và co giãn nhẹ) cả khung, giới hạn để không kéo sai khi đo nhầm tư thế.
+MOVE_MAX = 0.12      # dịch tối đa, theo cạnh ngắn của khung
+SCALE_RANGE = (0.9, 1.1)
+MOVE_GAIN_MIN = 0.01   # phép dịch phải giảm độ lệch ít nhất chừng này mới dùng
+
+
+def _body(frame):
+    """(tâm thân, chiều dài thân) theo vai + hông (MediaPipe Pose, ảnh tĩnh); None nếu không thấy người."""
+    import cv2
+    import mediapipe as mp
+    import numpy as np
+    h, w = frame.shape[:2]
+    small = cv2.resize(frame, (round(w * 512 / max(w, h)), round(h * 512 / max(w, h))))
+    with mp.solutions.pose.Pose(static_image_mode=True) as pose:
+        r = pose.process(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)).pose_landmarks
+    if not r:
+        return None
+    pts = [r.landmark[k] for k in (11, 12, 23, 24)]
+    if min(p.visibility for p in pts) < 0.5:
+        return None
+    xy = np.array([[p.x * w, p.y * h] for p in pts])
+    shoulders, hips = xy[:2].mean(0), xy[2:].mean(0)
+    return (shoulders + hips) / 2, float(np.linalg.norm(shoulders - hips))
+
+
+def body_transform(frame, reference):
+    """Ma trận 2x3 đưa người trong `frame` về đúng vị trí/cỡ trong `reference` (cùng kích thước khung với `frame`);
+    None nếu không đo được người ở một trong hai ảnh."""
+    import numpy as np
+    h, w = frame.shape[:2]
+    a = _body(frame)
+    b = _body(read_image(reference, (w, h)))
+    if a is None or b is None or a[1] < 1:
+        return None
+    scale = float(np.clip(b[1] / a[1], *SCALE_RANGE))
+    # Tâm thân dịch từ a[0] tới b[0] (giới hạn); co giãn quanh tâm thân.
+    target = a[0] + np.clip(b[0] - a[0], -MOVE_MAX * min(w, h), MOVE_MAX * min(w, h))
+    offset = target - scale * a[0]
+    matrix = np.array([[scale, 0, offset[0]], [0, scale, offset[1]]], np.float32)
+    # Chỉ dùng khi thật sự đưa khung về gần ảnh gốc hơn. Người bị che (ngồi sau bàn: không thấy hông) làm
+    # MediaPipe đoán sai thân -> dịch cả khung (cả nền đứng yên) ra xa ảnh gốc, clip tốt bị loại oan (job 3).
+    ref = read_image(reference, (w, h))
+    if drift(apply_move(frame, matrix), ref) >= drift(frame, ref) - MOVE_GAIN_MIN:
+        return None
+    return matrix
+
+
+def apply_move(frame, matrix, t=1.0):
+    """Áp ma trận dịch/co giãn với cường độ t (0 = giữ nguyên, 1 = đủ)."""
+    import cv2
+    import numpy as np
+    if matrix is None or t <= 0:
+        return frame
+    m = np.float32([[1, 0, 0], [0, 1, 0]]) + t * (np.asarray(matrix, np.float32) - np.float32([[1, 0, 0], [0, 1, 0]]))
+    h, w = frame.shape[:2]
+    return cv2.warpAffine(frame, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def prepare_next(clip_path, reference):
+    """Khung nối của clip -> ảnh khung đầu cho clip sau (next_image): xoá chữ Veo, đưa người về đúng vị trí và
+    màu về ảnh gốc. Không làm mờ/làm nét: Veo giữ độ nét của ảnh đầu vào, nên mỗi lần làm mờ ảnh nối (thử ở
+    job 10: chuẩn hoá chi tiết theo cả khung) cộng dồn qua các clip — mặt nét 281 ở clip 1 còn 65 ở clip 8."""
+    import cv2
+    frame = read_image(anchor(clip_path))
+    gain, shift = color_transfer(frame, read_image(reference))
+    out = apply_transfer(apply_move(clean_watermark(frame), body_transform(frame, reference)), gain, shift)
+    path = next_image(clip_path)
+    if not cv2.imwrite(str(path), out):
+        raise assemble.AssembleError("Không lưu được ảnh nối đã xử lý.")
+    return path
 
 
 def motion(vector, scale):
@@ -29,10 +226,23 @@ def describe(points, scale):
         hands = "tiếp tục cử động nhẹ theo tư thế hiện tại"
     return (f"Tiếp nối từ đúng tư thế trong ảnh đầu vào. Đầu người mẫu {head}, hai tay {hands}. "
             "Duy trì đà chuyển động này, không đặt lại tư thế hay đổi góc máy. "
-            "Cuối đoạn giảm tốc tự nhiên, mắt mở, giữ nguyên đạo cụ nếu có.")
+            "Cuối đoạn giảm tốc tự nhiên, mắt mở, giữ nguyên đạo cụ nếu có. " + KEEP_LINE)
 
 
-def analyze(path, reference, check_cancel):
+# Thêm vào mọi prompt nối tiếp: những gì không được trôi qua các clip.
+KEEP_LINE = ("Giữ nguyên góc máy, khoảng cách và khung hình như ảnh đầu vào. Người mẫu ở yên đúng chỗ như ảnh "
+             "đầu vào: không nhoài người, không cúi hay tiến lại gần máy quay, không lùi xa; cỡ người và khuôn mặt "
+             "trong khung giữ đúng như ảnh đầu vào, khuôn mặt luôn sắc nét. Giữ đúng màu sắc của người mẫu, "
+             "trang phục và sản phẩm như ảnh gốc, không làm màu đậm hay nhạt đi. Sản phẩm đang cầm luôn ở trên tay "
+             "trong suốt đoạn: đúng sản phẩm đó, không biến mất, không bị che hết, không đổi sang sản phẩm khác. "
+             "Không thêm chữ, logo hay hình mờ.")
+
+FINAL_LINE = ("Đây là đoạn cuối: chuyển động chậm dần và kết thúc đúng như ảnh khung kết thúc (cùng tư thế, vị trí, "
+              "cỡ người mẫu, trang phục và sản phẩm), để video lặp lại liền mạch.")
+
+
+def analyze(path, reference, check_cancel, original=None):
+    """Kiểm một clip nối tiếp. `reference` = ảnh đã gửi làm khung đầu; `original` = ảnh gốc của job."""
     import cv2
     import mediapipe as mp
     import numpy as np
@@ -88,12 +298,40 @@ def analyze(path, reference, check_cancel):
     peak, at, med, problem = quality.judge_steps(steps[:keep-1], fps)
     if start > quality.START_MAX:
         problem = f"Khung đầu lệch ảnh nối ({start:.1f})"
+    # Đo sau khi neo vị trí (prepare_next/render tự đưa người về chỗ cũ): chỉ loại clip sai tư thế/sản phẩm.
+    gone = drift(apply_move(frames[j-24], body_transform(frames[j-24], original)),
+                 read_image(original)) if original else 0.0
+    if problem is None and gone > DRIFT_MAX:
+        problem = (f"Lệch xa ảnh gốc ({gone:.2f}): mất hoặc đổi sản phẩm, đổi tư thế hay góc máy")
     if not cv2.imwrite(str(anchor(path)), frames[j-24]):
         raise assemble.AssembleError("Không lưu được ảnh nối.")
     return {"ok": problem is None, "problem": problem, "start": round(start, 2),
             "jump": round(peak, 2), "jump_at": at, "motion": round(med, 2),
-            "keep_frames": keep, "tracking": bool(candidates),
+            "keep_frames": keep, "tracking": bool(candidates), "drift": round(gone, 3),
             "next_prompt": describe(a[j-6:j+1], min(w, h))}
+
+
+def loop_cut(path, original, keep, fps=24, move=None):
+    """Điểm cắt clip cuối để loop: số khung giữ (trong LOOP_SEARCH_SECONDS cuối phần `keep`) mà khung cuối giống
+    ảnh gốc nhất (sau khi neo vị trí bằng `move`). Trả về (số khung giữ, drift của khung đó)."""
+    import cv2
+    ref = read_image(original)
+    lo = max(2, keep - int(LOOP_SEARCH_SECONDS * fps))
+    cap = cv2.VideoCapture(str(path))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, lo - 1)
+    best = (float("inf"), keep, None)
+    try:
+        for count in range(lo, keep + 1):
+            ok, frame = cap.read()
+            if not ok:
+                break
+            d = drift(apply_move(frame, move), ref)
+            score = d + LOOP_LATE_BONUS * (keep - count) / fps
+            if score < best[0]:
+                best = (score, count, d)
+    finally:
+        cap.release()
+    return best[1], best[2]
 
 
 def restore_anchor(path, keep):

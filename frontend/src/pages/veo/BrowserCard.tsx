@@ -19,7 +19,7 @@ export function BrowserCard({ status, onChanged }: { status: VeoStatus | null; o
       const s = await fn()
       onChanged(s)
       if (kind === 'open') notify.success('Đã mở Chrome ở trang Flow — đăng nhập Google rồi bấm “Kiểm tra đăng nhập”.')
-      if (kind === 'check' && s.browser.logged_in) notify.success('Flow đã đăng nhập, sẵn sàng tạo video.')
+      if (kind === 'check' && s.browser.logged_in) notify.success('Flow đã đăng nhập — Chrome chuyển sang chạy nền, sẵn sàng tạo video.')
       if (kind === 'check' && !s.browser.logged_in) notify.error('Flow chưa đăng nhập — bấm “Mở trình duyệt” và đăng nhập Google.')
     } catch (err) {
       notify.error(err instanceof ApiError ? err.message : 'Không thực hiện được.')
@@ -53,7 +53,7 @@ export function BrowserCard({ status, onChanged }: { status: VeoStatus | null; o
         <p className="text-xs text-slate-500">
           Lần đầu: bấm <strong>Mở trình duyệt</strong>, đăng nhập tài khoản Google có gói dùng được Flow (Google AI Pro / Ultra),
           rồi bấm <strong>Kiểm tra đăng nhập</strong>. App tự lưu phiên đăng nhập trong hồ sơ Chrome riêng; job dùng credit
-          Flow của tài khoản đó. Không cần mở cửa sổ này khi chạy job.
+          Flow của tài khoản đó. Kiểm tra xong, cửa sổ tự đóng và Chrome chạy nền (ẩn) cho mọi job.
         </p>
         {problems.map((p) => (
           <p key={p} className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">

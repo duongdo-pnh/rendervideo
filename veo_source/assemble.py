@@ -16,6 +16,7 @@ nói; tiếng đảo ngược cũng vô nghĩa).
 """
 import os
 import re
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,13 @@ import tempfile
 KEEP_SECONDS = 7 + 19 / 30  # "7:19" trên timeline CapCut 30 fps = 7,633 giây
 TURN_MIN_SECONDS = 6.0      # điểm quay đầu tự chọn trong [6,0 s, 7,633 s]; 0 = cắt cứng ở KEEP_SECONDS
 BLEND_FRAMES = 2
+# Source tạo trên Veo dài tối đa chừng này; video dài hơn thì lặp lại source (loop_to) cho đủ.
+SOURCE_MAX_SECONDS = float(os.environ.get("VEO_SOURCE_MAX_SECONDS", "60"))
+
+
+def source_seconds(target_seconds):
+    """Thời lượng source cần tạo trên Veo cho một video dài `target_seconds`."""
+    return min(float(target_seconds), SOURCE_MAX_SECONDS)
 
 
 class AssembleError(RuntimeError):
@@ -69,6 +77,26 @@ def probe(path):
         "height": int(size.group(2)),
         "duration": int(h) * 3600 + int(m) * 60 + float(s),
     }
+
+
+def target_size(aspect):
+    """Kích thước video Veo 720p theo tỉ lệ khung (rộng, cao)."""
+    return (1280, 720) if str(aspect).strip() == "16:9" else (720, 1280)
+
+
+def fit_size(path, width, height):
+    """Phóng clip về đúng (width, height) bằng lanczos, ghi đè file. Trả về kích thước cũ "WxH",
+    hoặc None nếu đã đúng."""
+    path = Path(path)
+    info = probe(path)
+    if (info["width"], info["height"]) == (width, height):
+        return None
+    tmp = path.with_name(path.stem + ".fit.mp4")
+    _run([ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(path),
+          "-vf", f"scale={width}:{height}:flags=lanczos,setsar=1", "-c:v", "libx264", "-preset", "medium",
+          "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "copy", str(tmp)])
+    os.replace(tmp, path)
+    return f"{info['width']}x{info['height']}"
 
 
 def has_xfade():
@@ -244,3 +272,10 @@ def assemble(clips, output, target_seconds, keep_seconds=KEEP_SECONDS, blend_fra
         "keep_frames": min(keeps[i] for i in used), "turn_seconds": [round(keeps[i] / fps, 2) for i in used],
         "blend_frames": blend, "frames": total, "duration": round(total / fps, 2),
     }
+
+
+def loop_to(src, dst, seconds):
+    """Lặp `src` liên tục cho tới đủ `seconds` giây (source loop: khung cuối nối liền khung đầu)."""
+    _run([ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error", "-stream_loop", "-1", "-i", str(src),
+          "-t", f"{float(seconds):.3f}", "-an", "-c:v", "libx264", "-crf", "15", "-preset", "veryfast",
+          "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dst)])

@@ -11,12 +11,16 @@ export interface VeoOptions {
   ghi_chu: string
 }
 
+export type VeoModel = 'lite' | 'fast' | 'quality' | 'omni'
+
 export interface VeoSettings {
   mode?: 'reverse' | 'continuation' | 'hybrid'
   interpolate?: boolean
   clean_logo?: boolean
   aspect: '9:16' | '16:9'
-  model: 'fast' | 'quality'
+  model: VeoModel
+  /** Nối tiếp: model riêng cho clip cuối (về khung đầu clip 1). */
+  final_model?: VeoModel
   outputs: number
   keep_seconds: number
   blend_frames: number

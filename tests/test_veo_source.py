@@ -98,6 +98,17 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(prompts.final_prompt(once, 1), once)
 
 
+
+class CreditTextTests(unittest.TestCase):
+    def test_low_credit_warning_is_not_out_of_credits(self):
+        from veo_source import flow
+        rx = flow._rx("out_of_credits")
+        self.assertIsNone(rx.search("Bạn sắp dùng hết tín dụng Google Flow. Tín dụng của bạn sẽ được đặt lại"))
+        self.assertIsNone(rx.search("You are almost out of credits"))
+        self.assertTrue(rx.search("Bạn đã hết tín dụng"))
+        self.assertTrue(rx.search("Không đủ tín dụng để tạo video"))
+        self.assertTrue(rx.search("You're out of credits"))
+
 class AssembleMathTests(unittest.TestCase):
     def test_capcut_7_19_is_seven_seconds_nineteen_frames_at_30fps(self):
         self.assertAlmostEqual(assemble.KEEP_SECONDS, 7.6333, places=3)
@@ -370,6 +381,7 @@ class _FakeSession:
     """Thay FlowSession: mỗi lượt trả `outputs` video; lượt nằm trong `policy_on` thì báo vi phạm."""
 
     prompts_sent = []
+    end_frames = []
     policy_on = set()
 
     def __init__(self, debug_dir, log=print):
@@ -393,9 +405,10 @@ class _FakeSession:
     def apply_settings(self, **kw):
         pass
 
-    def generate(self, prompt, image_path, expected, timeout=None, on_wait=None):
+    def generate(self, prompt, image_path, expected, timeout=None, on_wait=None, end_image_path=None):
         from veo_source import flow
         _FakeSession.prompts_sent.append(prompt)
+        _FakeSession.end_frames.append(end_image_path)
         n = len(_FakeSession.prompts_sent)
         if on_wait:
             on_wait(5, 0)
@@ -415,12 +428,14 @@ class WorkerTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.patches = [mock.patch.object(veo_worker, "JOBS_DIR", self.tmp / "veo"),
                         mock.patch.object(veo_worker.flow, "FlowSession", _FakeSession),
-                        mock.patch.object(veo_worker.time, "sleep", lambda s: None)]
+                        mock.patch.object(veo_worker.time, "sleep", lambda s: None),
+                        mock.patch.object(veo_worker, "_check_size", return_value=None)]
         for p in self.patches:
             p.start()
         self.db = _TempDb()
         self.vdb = self.db.__enter__()
         _FakeSession.prompts_sent = []
+        _FakeSession.end_frames = []
         _FakeSession.policy_on = set()
         self.assembled = []
 
@@ -467,24 +482,48 @@ class WorkerTests(unittest.TestCase):
                                   {"outputs": outputs}, needed)
         return self.vdb.claim_next()
 
-    def test_chain_uses_last_accepted_frame_and_never_reverses(self):
+    def test_chain_final_clip_ends_on_the_first_frame_of_clip_one(self):
+        # 10 s: clip 1 (7,5 s) từ ảnh gốc, clip 2 (clip cuối) từ ảnh nối đã xử lý; clip lỗi được tạo bù.
         job = self._job(needed=2)
         settings = {"mode": "continuation", "outputs": 2, "interpolate": True}
         self.vdb.update(job["id"], settings=settings)
         job["settings"] = settings
         refs = []
-        def inspect(path, ref, check_cancel):
+        def inspect(path, ref, check_cancel, original=None):
             refs.append(Path(ref).name)
+            self.assertEqual(Path(original).name, "in.png")
             self.w.continuation.anchor(path).touch()
-            return {"ok": path.name != "clip_02.mp4", "keep_frames": 180,
-                    "next_prompt": "Motion " + path.name}
-        with mock.patch.object(self.w.continuation, "analyze", inspect), mock.patch.object(
+            return {"ok": path.name != "clip_02.mp4", "keep_frames": 180, "next_prompt": "Motion " + path.name}
+        def prepare(path, reference):
+            out = self.w.continuation.next_image(path)
+            out.touch()
+            return out
+        def first(path):
+            out = Path(path).with_suffix(".first.png")
+            out.touch()
+            return out
+        with mock.patch.object(self.w.continuation, "analyze", inspect), \
+                mock.patch.object(self.w.continuation, "prepare_next", prepare), \
+                mock.patch.object(self.w.continuation, "first_frame", first), \
+                mock.patch.object(self.w.continuation, "loop_cut", return_value=(170, 0.2)) as cut, \
+                mock.patch.object(self.w, "_ramps", return_value=(None, None)), mock.patch.object(
                 self.w.render, "render", return_value={"duration": 15, "clips_used": 2, "pairs": 0}) as encode:
             self.w.run_job(job)
-        self.assertEqual(self.vdb.get_job(job["id"])["status"], "done")
-        self.assertEqual(refs, ["in.png", "clip_01.end.png", "clip_01.end.png"])
-        self.assertEqual(_FakeSession.prompts_sent, ["PROMPT"] + ["Motion clip_01.mp4\n\nPROMPT"]*2)
-        self.assertEqual([p.name for p, _ in encode.call_args.args[0]], ["clip_01.mp4", "clip_03.mp4"])
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["status"], "done", done["message"])
+        self.assertEqual(refs, ["in.png", "clip_01.next.png", "clip_01.next.png"])
+        # Clip cuối: khung "Kết thúc" = khung đầu clip 1 (không phải ảnh gốc in.png).
+        self.assertEqual(_FakeSession.end_frames[0], None)
+        self.assertEqual([Path(p).name for p in _FakeSession.end_frames[1:]], ["clip_01.first.png"] * 2)
+        self.assertEqual(Path(cut.call_args.args[1]).name, "clip_01.first.png")
+        self.assertEqual(_FakeSession.prompts_sent[0], "PROMPT")
+        for sent in _FakeSession.prompts_sent[1:]:
+            self.assertIn(self.w.continuation.FINAL_LINE, sent)
+        parts = encode.call_args.args[0]
+        self.assertEqual([p[0].name for p in parts], ["clip_01.mp4", "clip_03.mp4"])
+        self.assertEqual(parts[-1][1], 170)  # clip cuối cắt ở khung giống ảnh gốc nhất
+        self.assertEqual(encode.call_args.kwargs["seam_frames"], self.w.SEAM_FRAMES)
+        self.assertTrue(all(c["prepared"] for c in done["clips"]))
         self.assertFalse(self.assembled)
 
     def test_chain_counts_distinct_frames(self):
@@ -683,7 +722,7 @@ class ApiTests(unittest.TestCase):
         r = self._create()
         self.assertEqual(r.status_code, 201, r.text)
         job = r.json()
-        self.assertEqual(job["clips_needed"], 7)  # 90 s, quay đầu tự chọn (~6,5 s mỗi clip)
+        self.assertEqual(job["clips_needed"], 5)  # 90 s chọn -> source 60 s, quay đầu tự chọn (~6,5 s mỗi clip)
         self.assertIn("Anh nhìn thẳng", job["prompt"])
         self.assertEqual(job["status"], "pending")
         img = self.c.get(job["image_url"])
@@ -693,7 +732,7 @@ class ApiTests(unittest.TestCase):
 
     def test_continuation_settings(self):
         job = self._create(mode="continuation", outputs="4", interpolate="true", clean_logo="true").json()
-        self.assertEqual(job["clips_needed"], 12)
+        self.assertEqual(job["clips_needed"], 8)  # 90 s chọn -> source 60 s (lặp cho đủ), 8 clip 191 khung
         self.assertEqual(job["settings"]["outputs"], 1)
         self.assertTrue(job["settings"]["interpolate"])
         self.assertTrue(job["settings"]["clean_logo"])
@@ -773,10 +812,35 @@ class FlowHelpersTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch.object(flow.subprocess, "run", return_value=mock.Mock(stdout=out)):
             env = flow.display_env()
-        self.assertEqual(env, {"DISPLAY": ":0", "XAUTHORITY": "/run/user/1000/gdm/Xauthority"})
+        self.assertEqual({k: env[k] for k in ("DISPLAY", "XAUTHORITY")},
+                         {"DISPLAY": ":0", "XAUTHORITY": "/run/user/1000/gdm/Xauthority"})
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch.object(flow.subprocess, "run", return_value=mock.Mock(stdout="HOME=/h\n")):
             self.assertEqual(flow.display_env(), {})
+
+    def test_session_env_finds_dbus_without_any_session_variables(self):
+        # Worker chỉ có HOME/LANG/USER/PATH: phải tự tìm /run/user/<uid> và D-Bus (keyring giữ cookie Google).
+        from veo_source import flow
+        run = Path(tempfile.mkdtemp())
+        (run / "bus").touch()
+        calls = []
+        def fake_run(cmd, **kw):
+            calls.append(kw["env"])
+            return mock.Mock(stdout="DISPLAY=:1\n")
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(run)}, clear=True), \
+                mock.patch.object(flow.subprocess, "run", fake_run):
+            env = flow.session_env()
+        self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], f"unix:path={run / 'bus'}")
+        self.assertEqual(env["DISPLAY"], ":1")
+        self.assertEqual(calls[0]["DBUS_SESSION_BUS_ADDRESS"], env["DBUS_SESSION_BUS_ADDRESS"])
+        shutil.rmtree(run, ignore_errors=True)
+
+    def test_final_clip_can_use_its_own_model(self):
+        import veo_worker as w
+        settings = {"model": "lite", "final_model": "omni"}
+        self.assertEqual(w._model_for(settings, final=False), "lite")
+        self.assertEqual(w._model_for(settings, final=True), "omni")
+        self.assertEqual(w._model_for({"model": "lite"}, final=True), "lite")
 
     def test_visible_browser_needs_a_screen(self):
         from veo_source import flow
@@ -787,6 +851,62 @@ class FlowHelpersTests(unittest.TestCase):
                 flow.ensure_browser(visible=True)
         self.assertIn("màn hình", str(ctx.exception))
 
+
+    def _launch_args(self, visible, env=None, display=None):
+        from veo_source import flow
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "profile").mkdir()
+        (tmp / "profile" / flow.STORE_MARKER).write_text("1")
+        seen = {}
+        def popen(args, **kw):
+            seen["args"], seen["env"] = args, kw["env"]
+            return mock.Mock(pid=4242, poll=lambda: None)
+        infos = iter([None] + [{"Browser": "x"}] * 5)
+        with mock.patch.object(flow, "PROFILE_DIR", tmp / "profile"), \
+                mock.patch.object(flow, "STATE_FILE", tmp / "s.json"), \
+                mock.patch.object(flow, "LOG_FILE", tmp / "c.log"), \
+                mock.patch.dict(os.environ, env or {}), \
+                mock.patch.object(flow, "browser_info", lambda: next(infos)), \
+                mock.patch.object(flow, "find_chrome", return_value="/usr/bin/google-chrome"), \
+                mock.patch.object(flow, "display_env", return_value=display or {"DISPLAY": ":1"}), \
+                mock.patch.object(flow, "session_env", return_value=display or {"DISPLAY": ":1"}), \
+                mock.patch.object(flow.subprocess, "run",
+                                  return_value=mock.Mock(stdout="Google Chrome 143.0.7499.40 \n")), \
+                mock.patch.object(flow.subprocess, "Popen", popen):
+            mode = flow.ensure_browser(visible=visible)
+        shutil.rmtree(tmp, ignore_errors=True)
+        return mode, seen["args"], seen["env"]
+
+    def test_jobs_run_chrome_in_the_background_with_its_own_login_store(self):
+        mode, args, env = self._launch_args(visible=False)
+        self.assertEqual(mode, "headless")
+        self.assertIn("--headless=new", args)
+        self.assertIn("--password-store=basic", args)  # đăng nhập không phụ thuộc keyring/màn hình
+        ua = next(a for a in args if a.startswith("--user-agent="))
+        self.assertIn("Chrome/143.0.0.0", ua)
+        self.assertNotIn("Headless", ua)
+        self.assertNotIn("DISPLAY", env)
+
+    def test_login_window_is_visible_and_uses_the_same_store(self):
+        mode, args, env = self._launch_args(visible=True)
+        self.assertEqual(mode, "visible")
+        self.assertNotIn("--headless=new", args)
+        self.assertIn("--password-store=basic", args)
+        self.assertEqual(env["DISPLAY"], ":1")
+
+    def test_old_profile_switches_store_once_and_asks_to_log_in_again(self):
+        from veo_source import flow
+        tmp = Path(tempfile.mkdtemp())
+        state = tmp / "s.json"
+        state.write_text(json.dumps({"logged_in": True, "checked_at": 1}))
+        with mock.patch.object(flow, "PROFILE_DIR", tmp / "p"), mock.patch.object(flow, "STATE_FILE", state):
+            flow._use_basic_store()
+            self.assertTrue((tmp / "p" / flow.STORE_MARKER).exists())
+            self.assertIsNone(flow.browser_status()["logged_in"])  # giao diện báo “chưa kiểm tra”
+            flow._remember_login(True)
+            flow._use_basic_store()  # lần 2: giữ nguyên
+            self.assertTrue(flow.browser_status()["logged_in"])
+        shutil.rmtree(tmp, ignore_errors=True)
 
 # ---------------------------------------------------------------- Flow giả + Chrome thật
 
@@ -952,6 +1072,9 @@ class FakeFlowTests(unittest.TestCase):
             self.assertEqual(info["model"], "Veo 3.1 - Lite")  # không có Fast -> lấy Lite
             self.assertEqual(info["credits"], 20)
             self.assertIn("x2", info["summary"])
+            # Model chọn ngoài form: Omni cho clip cuối, Lite cho các clip khác.
+            self.assertEqual(s.apply_settings(aspect="9:16", outputs=1, model="omni")["model"], "Omni 1.2 Flash")
+            self.assertEqual(s.apply_settings(aspect="9:16", outputs=2, model="lite")["model"], "Veo 3.1 - Lite")
 
             srcs = s.generate("Cô mỉm cười", self.image, expected=2, timeout=60)
             self.assertEqual(len(srcs), 2)

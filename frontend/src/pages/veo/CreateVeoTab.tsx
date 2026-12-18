@@ -15,6 +15,7 @@ import {
   listVeoPrompts,
   previewVeoPrompt,
   type VeoGender,
+  type VeoModel,
   type VeoOptions,
   type VeoPose,
   type VeoPromptTemplate,
@@ -23,6 +24,8 @@ import {
 
 const VEO_FPS = 24
 const DURATIONS = [60, 90, 120, 180]
+// Veo chỉ tạo source tối đa chừng này (backend assemble.SOURCE_MAX_SECONDS); dài hơn thì lặp source cho đủ.
+const SOURCE_MAX_SECONDS = 60
 
 /** Cùng công thức với veo_source/assemble.py expected_keep_seconds: độ dài trung bình mỗi clip được giữ. */
 function expectedKeep(keepSeconds: number, turnMin: number) {
@@ -43,6 +46,13 @@ function clipsNeeded(target: number, keepSeconds: number, blend: number, turnMin
 const textareaCls =
   'w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-800 dark:text-slate-200 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500'
 
+const MODEL_OPTIONS: { label: string; value: VeoModel }[] = [
+  { label: 'Veo 3.1 Lite · 10 credit/lượt', value: 'lite' },
+  { label: 'Omni 1.2 Flash · 24 credit/lượt', value: 'omni' },
+  { label: 'Veo 3.1 Fast (nếu gói có)', value: 'fast' },
+  { label: 'Veo 3.1 Quality (nếu gói có)', value: 'quality' },
+]
+
 export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; onCreated: () => void }) {
   const notify = useNotify()
   const d = status?.defaults
@@ -57,7 +67,8 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
   const [firstSend, setFirstSend] = useState('')
   const [advanced, setAdvanced] = useState(false)
   const [aspect, setAspect] = useState<'9:16' | '16:9'>('9:16')
-  const [model, setModel] = useState<'fast' | 'quality'>('fast')
+  const [model, setModel] = useState<VeoModel>('lite')
+  const [finalModel, setFinalModel] = useState<VeoModel | ''>('omni')
   const [mode, setMode] = useState<'continuation' | 'reverse' | 'hybrid'>('continuation')
   const [interpolate, setInterpolate] = useState(true)
   const [cleanLogo, setCleanLogo] = useState(false)
@@ -104,7 +115,7 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
 
   const perRound = chain ? 1 : outputs
   const plan = useMemo(() => {
-    const seconds = Math.max(10, Math.min(600, target))
+    const seconds = Math.max(10, Math.min(SOURCE_MAX_SECONDS, target))
     if (mode === 'hybrid') return clipsNeeded(seconds, 8, blend, 4)
     if (!chain) return clipsNeeded(seconds, keepSeconds, blend, turnMin)
     const clips = Math.ceil((seconds * VEO_FPS - 1) / 191)
@@ -141,6 +152,7 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
       if (templateId !== null) form.append('template_id', String(templateId))
       form.append('aspect', aspect)
       form.append('model', model)
+      if (chain && finalModel) form.append('final_model', finalModel)
       form.append('mode', mode)
       form.append('interpolate', String(interpolate))
       form.append('clean_logo', String(cleanLogo))
@@ -174,6 +186,21 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
               : autoTurn ? `Mỗi clip bắt đầu từ ảnh gốc và đảo chiều lúc chuyển động chậm nhất từ giây ${turnMin} đến ${keepSeconds.toFixed(2)}.`
                 : `Mỗi clip bắt đầu từ ảnh gốc và đảo chiều ở giây ${keepSeconds.toFixed(2)}.`}
           </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SelectField label="Model tạo clip" value={model} onChange={(v) => setModel(v as VeoModel)}
+              options={MODEL_OPTIONS} />
+            {chain && (
+              <SelectField label="Model clip cuối (về khung đầu video)" value={finalModel}
+                onChange={(v) => setFinalModel(v as VeoModel | '')}
+                options={[{ label: 'Giống model tạo clip', value: '' }, ...MODEL_OPTIONS]} />
+            )}
+          </div>
+          {chain && finalModel === 'omni' && model !== 'omni' && (
+            <p className="text-xs text-slate-500">
+              Clip cuối gắn khung đầu của clip 1 vào ô “Kết thúc”. Veo 3.1 Lite bỏ qua ô này; Omni có ô Bắt đầu/Kết thúc
+              (đang thử nghiệm, 24 credit cho clip cuối).
+            </p>
+          )}
           <Checkbox label="Nội suy 24 → 30 FPS bằng CPU" checked={interpolate} onChange={setInterpolate} />
           <Checkbox label="Xử lý logo Veo ở góc dưới phải (chỉ nền xanh, có thể hơi mờ)" checked={cleanLogo} onChange={setCleanLogo} />
         </div>
@@ -208,6 +235,10 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
               <p className="mt-1.5 text-xs text-slate-500">
                 Ước tính <strong>{plan.clips} clip</strong> Veo (~{rounds} lượt × {perRound} video) → source ≈ {Math.floor(plan.seconds / 60)}p
                 {Math.floor(plan.seconds % 60)}s. Có thể cần thêm lượt để đủ thời lượng.
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Veo tạo source tối đa <strong>{SOURCE_MAX_SECONDS}s</strong>; chọn dài hơn thì source được lặp lại cho đủ.
+                {chain && ' Chỗ lặp lại được tự nối mượt về khung đầu (không tốn thêm credit).'}
               </p>
             </div>
           </div>
@@ -263,16 +294,12 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800">
           <button type="button" onClick={() => setAdvanced((a) => !a)} className="flex w-full items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300">
             {advanced ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />} Tuỳ chọn nâng cao
-            <span className="ml-auto text-xs font-normal text-slate-400">{aspect} · Veo {model === 'fast' ? 'Fast' : 'Quality'} · {perRound} video/lượt</span>
+            <span className="ml-auto text-xs font-normal text-slate-400">{aspect} · {perRound} video/lượt</span>
           </button>
           {advanced && (
             <div className="grid grid-cols-1 gap-4 border-t border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-3 dark:border-slate-800">
               <SelectField label="Tỉ lệ khung" value={aspect} onChange={(v) => setAspect(v as '9:16' | '16:9')}
                 options={[{ label: 'Dọc 9:16', value: '9:16' }, { label: 'Ngang 16:9', value: '16:9' }]} />
-              <div>
-                <SelectField label="Model Veo" value={model} onChange={(v) => setModel(v as 'fast' | 'quality')}
-                  options={[{ label: 'Veo nhanh (Fast, hoặc Lite nếu gói chỉ có Lite)', value: 'fast' }, { label: 'Veo chất lượng cao (Quality, tốn credit hơn)', value: 'quality' }]} />
-              </div>
               {!chain && <>
               <SelectField label="Số video mỗi lượt" value={String(outputs)} onChange={(v) => setOutputs(Number(v))}
                 options={[1, 2, 3, 4].map((n) => ({ label: String(n), value: String(n) }))} />
