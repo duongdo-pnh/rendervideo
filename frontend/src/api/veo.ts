@@ -12,9 +12,11 @@ export interface VeoOptions {
 }
 
 export type VeoModel = 'lite' | 'fast' | 'quality' | 'omni'
+/** original: mọi clip từ ảnh gốc, nối bằng nội suy; continuation: nối tiếp; hybrid/reverse: đảo chiều. */
+export type VeoMode = 'original' | 'reverse' | 'continuation' | 'hybrid'
 
 export interface VeoSettings {
-  mode?: 'reverse' | 'continuation' | 'hybrid'
+  mode?: VeoMode
   interpolate?: boolean
   clean_logo?: boolean
   aspect: '9:16' | '16:9'

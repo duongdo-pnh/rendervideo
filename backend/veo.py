@@ -15,7 +15,7 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from veo_source import assemble, flow, prompts
+from veo_source import assemble, continuation, flow, prompts
 from veo_source import db as vdb
 
 router = APIRouter(prefix="/api/veo", tags=["veo"])
@@ -242,7 +242,7 @@ async def create_job(
         raise HTTPException(422, f"Ảnh: định dạng không hỗ trợ ({', '.join(sorted(_IMAGE_EXTS))}).")
     if not MIN_SECONDS <= target_seconds <= MAX_SECONDS:
         raise HTTPException(422, f"Thời lượng source phải trong khoảng {MIN_SECONDS}–{MAX_SECONDS} giây.")
-    if mode not in ("reverse", "continuation", "hybrid"):
+    if mode not in ("original", "reverse", "continuation", "hybrid"):
         raise HTTPException(422, "Chế độ ghép không hợp lệ.")
     if mode == "hybrid":
         turn_min_seconds, keep_seconds = 4.0, 8.0
@@ -283,6 +283,8 @@ async def create_job(
         needed = assemble.pairs_needed(source, 8, 24.0, blend_frames)
     elif mode == "continuation":
         needed = math.ceil((source * 24 - 1) / 191)
+    elif mode == "original":
+        needed = math.ceil(source / continuation.ANCHOR_CLIP_SECONDS)
     else:
         needed = assemble.pairs_needed(source, keep_seconds, 24.0, blend_frames, turn_min_seconds)
     staging = JOBS_DIR / f".new-{uuid.uuid4().hex}"

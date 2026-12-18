@@ -15,6 +15,7 @@ import {
   listVeoPrompts,
   previewVeoPrompt,
   type VeoGender,
+  type VeoMode,
   type VeoModel,
   type VeoOptions,
   type VeoPose,
@@ -26,6 +27,8 @@ const VEO_FPS = 24
 const DURATIONS = [60, 90, 120, 180]
 // Veo chỉ tạo source tối đa chừng này (backend assemble.SOURCE_MAX_SECONDS); dài hơn thì lặp source cho đủ.
 const SOURCE_MAX_SECONDS = 60
+// Chế độ từ ảnh gốc: mỗi clip góp ~7,5 s (cắt quanh giây 7 + 0,5 s nội suy), như continuation.ANCHOR_CLIP_SECONDS.
+const ORIGINAL_CLIP_SECONDS = 7.5
 
 /** Cùng công thức với veo_source/assemble.py expected_keep_seconds: độ dài trung bình mỗi clip được giữ. */
 function expectedKeep(keepSeconds: number, turnMin: number) {
@@ -69,7 +72,7 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
   const [aspect, setAspect] = useState<'9:16' | '16:9'>('9:16')
   const [model, setModel] = useState<VeoModel>('lite')
   const [finalModel, setFinalModel] = useState<VeoModel | ''>('omni')
-  const [mode, setMode] = useState<'continuation' | 'reverse' | 'hybrid'>('continuation')
+  const [mode, setMode] = useState<VeoMode>('original')
   const [interpolate, setInterpolate] = useState(true)
   const [cleanLogo, setCleanLogo] = useState(false)
   const chain = mode === 'continuation'
@@ -117,6 +120,10 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
   const plan = useMemo(() => {
     const seconds = Math.max(10, Math.min(SOURCE_MAX_SECONDS, target))
     if (mode === 'hybrid') return clipsNeeded(seconds, 8, blend, 4)
+    if (mode === 'original') {
+      const clips = Math.ceil(seconds / ORIGINAL_CLIP_SECONDS)
+      return { clips, seconds: clips * ORIGINAL_CLIP_SECONDS }
+    }
     if (!chain) return clipsNeeded(seconds, keepSeconds, blend, turnMin)
     const clips = Math.ceil((seconds * VEO_FPS - 1) / 191)
     return { clips, seconds: (clips * 191 + 1) / VEO_FPS }
@@ -177,10 +184,12 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
       <CardHeader icon={Clapperboard} title="Tạo source người mẫu bằng Veo 3" />
       <div className="space-y-5 p-5">
         <div className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-          <RadioGroup<'continuation' | 'reverse' | 'hybrid'> label="Cách ghép video" value={mode} onChange={setMode}
-            options={[{ value: 'continuation', label: 'Nối tiếp bằng MediaPipe' }, { value: 'hybrid', label: 'Đảo chiều bằng MediaPipe' }, { value: 'reverse', label: 'Xuôi + đảo ngược' }]} />
+          <RadioGroup<VeoMode> label="Cách ghép video" value={mode} onChange={setMode}
+            options={[{ value: 'original', label: 'Từ ảnh gốc, nối bằng nội suy' }, { value: 'continuation', label: 'Nối tiếp bằng MediaPipe' }, { value: 'hybrid', label: 'Đảo chiều bằng MediaPipe' }, { value: 'reverse', label: 'Xuôi + đảo ngược' }]} />
           <p className="text-xs text-slate-500">
-            {chain
+            {mode === 'original'
+              ? 'Mọi clip bắt đầu từ ảnh gốc nên mặt, màu và nền không trôi qua các clip. Mỗi clip được cắt ở khung giống ảnh gốc nhất (từ giây 5) rồi nội suy 0,5 giây sang clip sau; clip không trở về gần ảnh gốc bị loại và tạo bù.'
+              : chain
               ? 'MediaPipe phân tích 24 khung cuối để chọn ảnh và bổ sung chuyển động vào prompt tiếp theo. Mỗi lượt tạo một clip. Nối tiếp thường tốn nhiều tín dụng hơn và nhân vật có thể thay đổi dần.'
               : mode === 'hybrid' ? 'Phân tích mặt, cơ thể, bàn tay và chuyển động toàn ảnh để chọn điểm đảo chiều trong nửa sau mỗi clip 8 giây.'
               : autoTurn ? `Mỗi clip bắt đầu từ ảnh gốc và đảo chiều lúc chuyển động chậm nhất từ giây ${turnMin} đến ${keepSeconds.toFixed(2)}.`

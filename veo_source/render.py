@@ -44,6 +44,21 @@ def _frames(parts, width, height, clean, stats):
             cap.release()
 
 
+def _joined(parts, width, height, clean, stats, n, interp):
+    """Chế độ từ ảnh gốc: các clip giữ nguyên khung đầu (đều là ảnh gốc); giữa hai clip thêm n khung nội suy
+    optical flow từ khung cắt của clip trước sang khung đầu clip sau."""
+    last = None
+    for part in parts:
+        first = True
+        for frame in _frames([part], width, height, clean, stats):
+            if first and last is not None:
+                for k in range(1, n + 1):
+                    yield interp.between(last, frame, k / (n + 1))
+            first = False
+            last = frame
+            yield frame
+
+
 def _with_seam(frames, n, interp):
     """Sau khung cuối, thêm n khung nội suy optical flow về khung đầu: source lặp lại liền mạch."""
     first = last = None
@@ -111,21 +126,26 @@ class Interpolator:
         return cv2.addWeighted(warp(a, t), 1-t, warp(b, t-1), t, 0)
 
 
-def render(parts, output, settings, progress, seam_frames=0):
-    """seam_frames > 0: thêm đoạn chuyển chừng ấy khung (24 FPS) từ khung cuối về khung đầu, để lặp lại không giật."""
+def render(parts, output, settings, progress, seam_frames=0, join_frames=0):
+    """seam_frames > 0: thêm đoạn chuyển chừng ấy khung (24 FPS) từ khung cuối về khung đầu, để lặp lại không giật.
+    join_frames > 0 (chế độ từ ảnh gốc): giữ khung đầu mỗi clip và nội suy chừng ấy khung giữa hai clip."""
     import cv2
     cv2.setNumThreads(1)
     info = assemble.probe(parts[0][0])
     w, h, fps = info["width"], info["height"], info["fps"]
     if fps != 24:
         raise assemble.AssembleError("Hậu kỳ Veo cần video gốc 24 FPS.")
-    total = sum(p[1] for p in parts) - len(parts) + 1 + seam_frames
+    if join_frames:
+        total = sum(p[1] for p in parts) + join_frames * (len(parts) - 1) + seam_frames
+    else:
+        total = sum(p[1] for p in parts) - len(parts) + 1 + seam_frames
     to30 = settings.get("interpolate", False)
     rate = 30 if to30 else 24
     count = (total*rate + 12)//24
     stats = {"cleaned_frames": 0, "frames": count, "fps": rate, "width": w, "height": h,
              "duration": round(count/rate, 3), "clips_used": len(parts), "pairs": 0}
-    source = _frames(parts, w, h, settings.get("clean_logo"), stats)
+    source = (_joined(parts, w, h, settings.get("clean_logo"), stats, join_frames, Interpolator(w, h)) if join_frames
+              else _frames(parts, w, h, settings.get("clean_logo"), stats))
     frames = _with_seam(source, seam_frames, Interpolator(w, h)) if seam_frames else source
     tmp = Path(output).with_suffix(".part.mp4")
     cmd = [assemble.ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",

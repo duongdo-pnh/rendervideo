@@ -482,6 +482,46 @@ class WorkerTests(unittest.TestCase):
                                   {"outputs": outputs}, needed)
         return self.vdb.claim_next()
 
+    def test_original_mode_starts_every_clip_from_the_image_and_joins_by_interpolation(self):
+        # 20 s: mọi lượt gửi ảnh gốc, prompt nhắc về lại tư thế ảnh gốc (chuyển động đổi theo lượt); clip không
+        # trở về gần ảnh gốc bị loại và tạo bù; ghép bằng render với đoạn nội suy giữa các clip.
+        job = self._job(needed=3, outputs=1)
+        settings = {"mode": "original", "outputs": 1, "interpolate": True}
+        self.vdb.update(job["id"], settings=settings, target_seconds=20)
+        job.update(settings=settings, target_seconds=20)
+        images = []
+        def check(path, original, check_cancel):
+            self.assertEqual(Path(original).name, "in.png")
+            ok = path.name != "clip_02.mp4"
+            return {"ok": ok, "problem": None if ok else "Không trở về gần ảnh gốc", "keep_frames": 168}
+        real_generate = _FakeSession.generate
+        def generate(session, prompt, image_path, expected, **kw):
+            images.append(Path(image_path).name)
+            return real_generate(session, prompt, image_path, expected, **kw)
+        with mock.patch.object(self.w.continuation, "anchor_check", check), \
+                mock.patch.object(_FakeSession, "generate", generate), \
+                mock.patch.object(self.w, "_ramps", return_value=("end", None)), \
+                mock.patch.object(self.w, "_start_ramp", return_value="start") as start, \
+                mock.patch.object(self.w.render, "render",
+                                  return_value={"duration": 22.5, "clips_used": 3, "pairs": 0}) as encode:
+            self.w.run_job(job)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["status"], "done", done["message"])
+        self.assertEqual(images, ["in.png"] * 4)  # 3 clip đạt + 1 clip bù
+        self.assertEqual(len({p.split("\n")[0] for p in _FakeSession.prompts_sent}), 4)  # chuyển động khác nhau
+        for sent in _FakeSession.prompts_sent:
+            self.assertIn("trở về gần đúng tư thế", sent)
+            self.assertTrue(sent.endswith("PROMPT"))
+        self.assertEqual(_FakeSession.end_frames, [None] * 4)
+        parts = encode.call_args.args[0]
+        self.assertEqual([Path(p[0]).name for p in parts], ["clip_01.mp4", "clip_03.mp4", "clip_04.mp4"])
+        self.assertEqual(parts[0][1:], (168, "end", None, "start"))
+        self.assertEqual(encode.call_args.kwargs, {"seam_frames": self.w.JOIN_FRAMES,
+                                                   "join_frames": self.w.JOIN_FRAMES})
+        self.assertEqual(start.call_args.kwargs, {"default": str(self.tmp / "in.png")})
+        self.assertEqual(self.w._covered(done["clips"], settings), 3 * (168 + self.w.JOIN_FRAMES) / 24)
+        self.assertEqual(self.assembled, [])
+
     def test_chain_final_clip_ends_on_the_first_frame_of_clip_one(self):
         # 10 s: clip 1 (7,5 s) từ ảnh gốc, clip 2 (clip cuối) từ ảnh nối đã xử lý; clip lỗi được tạo bù.
         job = self._job(needed=2)

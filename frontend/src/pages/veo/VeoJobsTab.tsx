@@ -74,6 +74,7 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [use, setUse] = useState<Set<string>>(() => new Set(job.clips.filter((c) => c.use).map((c) => c.file)))
   const chain = job.settings.mode === 'continuation'
+  const original = job.settings.mode === 'original'
   const [interpolate, setInterpolate] = useState(!!job.settings.interpolate)
   const [cleanLogo, setCleanLogo] = useState(!!job.settings.clean_logo)
   const [target, setTarget] = useState(job.target_seconds)
@@ -125,7 +126,7 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
             <span className="text-xs text-slate-400">{job.created_at}</span>
           </div>
           <p className="text-xs text-slate-500">
-            {chain ? 'Nối tiếp' : job.settings.mode === 'hybrid' ? 'Đảo chiều MediaPipe' : 'Xuôi + đảo ngược'} · {job.settings.interpolate ? 30 : 24} FPS{job.settings.clean_logo && ' · Xử lý nền xanh'} · Mục tiêu {job.target_seconds}s · {progress}/{job.clips_needed} clip đạt{bad > 0 && ` (đã loại ${bad} clip lỗi)`} · {job.settings.aspect} · {MODEL_NAMES[job.settings.model] ?? job.settings.model}{job.settings.final_model && ` (clip cuối: ${MODEL_NAMES[job.settings.final_model] ?? job.settings.final_model})`}
+            {original ? 'Từ ảnh gốc' : chain ? 'Nối tiếp' : job.settings.mode === 'hybrid' ? 'Đảo chiều MediaPipe' : 'Xuôi + đảo ngược'} · {job.settings.interpolate ? 30 : 24} FPS{job.settings.clean_logo && ' · Xử lý nền xanh'} · Mục tiêu {job.target_seconds}s · {progress}/{job.clips_needed} clip đạt{bad > 0 && ` (đã loại ${bad} clip lỗi)`} · {job.settings.aspect} · {MODEL_NAMES[job.settings.model] ?? job.settings.model}{job.settings.final_model && ` (clip cuối: ${MODEL_NAMES[job.settings.final_model] ?? job.settings.final_model})`}
             {job.generations > 0 && ` · ${job.generations} lượt gửi`}
             {job.policy_failures > 0 && ` · bị từ chối chính sách ${job.policy_failures} lần`}
           </p>
@@ -243,7 +244,7 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
                 onClick={() => act('assemble', () => reassembleVeoJob(job.id, { use: [...use], target_seconds: target, interpolate, clean_logo: cleanLogo }), 'Đang ghép lại source.')}>
                 <Layers className="h-3.5 w-3.5" /> Ghép lại với {use.size} clip
               </Button>
-              {use.size > 0 && job.clips.filter((c) => use.has(c.file)).reduce((sum, c) => sum + (chain ? ((c.qa?.keep_frames ?? 192) - 1) / 24 : 2 * (c.qa?.turn ?? job.settings.keep_seconds)), chain ? 1/24 : 0) < target && (
+              {use.size > 0 && job.clips.filter((c) => use.has(c.file)).reduce((sum, c) => sum + (original ? ((c.qa?.keep_frames ?? 168) + 12) / 24 : chain ? ((c.qa?.keep_frames ?? 192) - 1) / 24 : 2 * (c.qa?.turn ?? job.settings.keep_seconds)), chain ? 1/24 : 0) < target && (
                 <span className="text-xs text-amber-600">{chain ? 'Chưa đủ thời lượng. Dùng Tạo thêm để nối dài.' : 'Ít clip, sẽ dùng lặp lại cho đủ thời lượng.'}</span>
               )}
             </div>

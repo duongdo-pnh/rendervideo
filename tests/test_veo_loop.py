@@ -228,6 +228,47 @@ class RenderAndLoopTests(unittest.TestCase):
         self.assertLess(diff(frames[0], _scene()), diff(red, _scene()) / 3)
         self.assertLess(diff(frames[-1], red), 2)
 
+    def test_original_clips_keep_their_first_frame_and_are_joined_by_interpolation(self):
+        tmp = Path(tempfile.mkdtemp())
+        a, b = tmp / "a.mp4", tmp / "b.mp4"
+        _video(a, [_scene(shift=i * 8) for i in range(6)])
+        _video(b, [_scene(shift=i * 8) for i in range(6)])
+        out = tmp / "o.mp4"
+        info = render.render([(a, 5), (b, 4)], out, {}, lambda *_: None, seam_frames=3, join_frames=3)
+        self.assertEqual(info["frames"], 5 + 3 + 4 + 3)
+        cap = cv2.VideoCapture(str(out))
+        frames = []
+        while True:
+            ok, f = cap.read()
+            if not ok:
+                break
+            frames.append(f)
+        self.assertEqual(len(frames), 15)
+        diff = lambda x, y: np.abs(x.astype(int) - y).mean()
+        self.assertLess(diff(frames[8], _scene()), 3)  # khung đầu clip 2 (ảnh gốc) được giữ, sau 3 khung nội suy
+        # khung nội suy nằm giữa khung cắt clip 1 (shift 32) và ảnh gốc
+        self.assertLess(diff(frames[6], _scene(shift=16)), diff(frames[6], _scene(shift=32)))
+
+    def test_original_clip_is_cut_where_it_comes_back_to_the_image(self):
+        tmp = Path(tempfile.mkdtemp())
+        clip = tmp / "clip_01.mp4"
+        cv2.imwrite(str(tmp / "in.png"), _scene())
+        # 8 s: đi xa dần tới giây 2,7, quay về đúng ảnh gốc ở khung 157 (giây 6,5), rồi lại đi xa.
+        shifts = [3 * i if i <= 64 else round(192 * (156 - i) / 92) if i <= 156 else 4 * (i - 156)
+                  for i in range(192)]
+        _video(clip, [_scene(shift=s) for s in shifts])
+        with mock.patch.object(quality, "STILL_MAX", 0.0):  # cảnh giả lập ít điểm ảnh chuyển động
+            result = continuation.anchor_check(clip, tmp / "in.png", lambda: None)
+        self.assertTrue(result["ok"], result)
+        self.assertLess(abs(result["keep_frames"] - 157), 4)
+        self.assertTrue(continuation.anchor(clip).exists())
+        away = tmp / "clip_02.mp4"
+        _video(away, [np.roll(_scene(), min(i * 3, 300), axis=1) for i in range(192)])  # người trôi hẳn sang bên
+        with mock.patch.object(quality, "STILL_MAX", 0.0):
+            result = continuation.anchor_check(away, tmp / "in.png", lambda: None)
+        self.assertFalse(result["ok"])
+        self.assertIn("Không trở về gần ảnh gốc", result["problem"])
+
     def test_source_is_capped_at_60_seconds(self):
         self.assertEqual(assemble.source_seconds(30), 30)
         self.assertEqual(assemble.source_seconds(180), assemble.SOURCE_MAX_SECONDS)

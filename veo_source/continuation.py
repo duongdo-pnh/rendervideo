@@ -311,6 +311,75 @@ def analyze(path, reference, check_cancel, original=None):
             "next_prompt": describe(a[j-6:j+1], min(w, h))}
 
 
+# Chế độ "từ ảnh gốc": mọi clip bắt đầu đúng ảnh gốc (khung đầu clip Veo = ảnh gửi vào), không clip nào kế thừa
+# lỗi của clip trước. Đo 18/12 (job 10, 11, clip 1 Veo 3.1 Lite từ ảnh gốc): suốt 8 giây người mẫu chỉ lệch
+# 0,17-0,19 so với ảnh gốc, trong khi nối tiếp 8 clip thì khung cuối lệch 0,40-0,43 (mặt đổi người, nền nhiễu).
+# Mỗi clip được cắt ở khung giống ảnh gốc nhất từ giây ANCHOR_EARLIEST, rồi nội suy sang khung đầu clip sau.
+ANCHOR_EARLIEST = 5.0
+ANCHOR_CLIP_SECONDS = 7.5   # ước tính mỗi clip góp: cắt quanh giây 7 + đoạn nội suy 0,5 s
+ANCHOR_DRIFT_MAX = float(os.environ.get("VEO_ANCHOR_DRIFT_MAX", "0.3"))
+
+ANCHOR_LINE = ("Video bắt đầu đúng như ảnh đầu vào. Cuối đoạn chuyển động chậm dần và trở về gần đúng tư thế, vị "
+               "trí, hướng nhìn và vị trí hai tay như ảnh đầu vào. ")
+ANCHOR_MOTIONS = (
+    "Trong đoạn này người mẫu chủ yếu cười tươi và gật đầu rất nhẹ.",
+    "Trong đoạn này người mẫu nghiêng đầu rất nhẹ sang một bên rồi trở lại.",
+    "Trong đoạn này hai tay đưa nhẹ sang một bên vài centimet rồi trở lại vị trí cũ.",
+    "Trong đoạn này người mẫu chớp mắt tự nhiên, hít thở nhẹ và mỉm cười thân thiện.",
+)
+
+
+def anchor_hint(index):
+    """Dòng thêm vào prompt lượt thứ `index` (0, 1, …) của chế độ từ ảnh gốc: về lại tư thế ảnh gốc, chuyển động
+    đổi theo lượt để các đoạn không giống hệt nhau."""
+    return ANCHOR_LINE + ANCHOR_MOTIONS[index % len(ANCHOR_MOTIONS)] + " " + KEEP_LINE
+
+
+def anchor_check(path, original, check_cancel):
+    """Kiểm một clip của chế độ từ ảnh gốc và chọn điểm cắt: khung (từ giây ANCHOR_EARLIEST) giống ảnh gốc nhất.
+    Lưu khung đó làm ảnh nối (anchor) để chỉnh màu khi ghép."""
+    import cv2
+
+    info = assemble.probe(path)
+    fps = info["fps"]
+    if fps != 24:
+        raise assemble.AssembleError(f"Chế độ từ ảnh gốc cần clip Veo 24 FPS, nhận được {fps} FPS.")
+    size = quality.small_size(info["width"], info["height"])
+    start = quality.diff(quality.first_frame(path, size), quality.first_frame(original, size))
+    ref = read_image(original, (info["width"], info["height"]))
+    lo = int(ANCHOR_EARLIEST * fps)
+    cap = cv2.VideoCapture(str(path))
+    best, count, last = (float("inf"), None, None), 0, None
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            count += 1
+            if count % 48 == 0:
+                check_cancel()
+            if count >= lo:
+                d = drift(frame, ref)
+                score = d - LOOP_LATE_BONUS * count / fps  # hơi ưu tiên khung muộn: clip dài hơn, ít clip hơn
+                if score < best[0]:
+                    best, last = (score, count, d), frame
+    finally:
+        cap.release()
+    if best[1] is None:
+        raise assemble.AssembleError("Clip Veo quá ngắn để phân tích.")
+    _, keep, gone = best
+    steps = quality.frame_steps(path, size)
+    peak, at, med, problem = quality.judge_steps(steps[:keep-1], fps)
+    if start > quality.START_MAX:
+        problem = f"Khung đầu lệch ảnh gốc ({start:.1f})"
+    elif problem is None and gone > ANCHOR_DRIFT_MAX:
+        problem = f"Không trở về gần ảnh gốc (lệch {gone:.2f}), chỗ nối sẽ trông như biến hình"
+    if not cv2.imwrite(str(anchor(path)), last):
+        raise assemble.AssembleError("Không lưu được ảnh nối.")
+    return {"ok": problem is None, "problem": problem, "start": round(start, 2), "jump": round(peak, 2),
+            "jump_at": at, "motion": round(med, 2), "keep_frames": keep, "drift": round(gone, 3)}
+
+
 def loop_cut(path, original, keep, fps=24, move=None):
     """Điểm cắt clip cuối để loop: số khung giữ (trong LOOP_SEARCH_SECONDS cuối phần `keep`) mà khung cuối giống
     ảnh gốc nhất (sau khi neo vị trí bằng `move`). Trả về (số khung giữ, drift của khung đó)."""

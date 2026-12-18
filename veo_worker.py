@@ -119,6 +119,8 @@ def _covered(clips, settings, fps=24.0):
     use = [c for c in clips if c.get("use", True)]
     if settings.get("mode") == "continuation":
         return (sum(c["qa"]["keep_frames"] for c in use) - max(0, len(use)-1)) / fps
+    if settings.get("mode") == "original":
+        return sum(c["qa"]["keep_frames"] + JOIN_FRAMES for c in use if c.get("qa")) / fps
     default = assemble.expected_keep_seconds(_keep(settings), _turn_min(settings))
     keeps = [max(2, int(round((t or default) * fps))) for t in _turns(use, settings)]
     return assemble.covered_seconds(keeps, fps, int(settings.get("blend_frames", assemble.BLEND_FRAMES)))
@@ -131,6 +133,8 @@ SEAM_FRAMES = _int_env("VEO_SEAM_FRAMES", 18)
 # Độ lệch (continuation.drift) giữa khung cắt cuối và khung đầu clip 1 mà chỗ loop bắt đầu trông như biến hình.
 # Trong cùng một clip ~0,2 (job 10 clip 1); clip cuối Veo 3.1 Lite (bỏ qua khung "Kết thúc"): 0,37-0,42.
 LOOP_WARN = 0.3
+# Chế độ từ ảnh gốc: số khung nội suy giữa hai clip (và ở chỗ loop), 24 FPS.
+JOIN_FRAMES = _int_env("VEO_JOIN_FRAMES", 12)
 
 
 def _previous(job, clips):
@@ -174,6 +178,16 @@ def review_clips(job, clips):
     if not todo:
         return 0
     paths = [job_dir(job["id"]) / "clips" / c["file"] for c in clips]
+    if job["settings"].get("mode") == "original":
+        for i in sorted(todo):
+            db.update(job["id"], message=f"Đang tìm điểm cắt giống ảnh gốc nhất của clip {i+1}")
+            result = continuation.anchor_check(paths[i], job["image_path"], lambda: _check_cancel(job["id"]))
+            clips[i]["qa"] = result
+            if not result["ok"]:
+                clips[i]["use"] = False
+                _log(f"job {job['id']}: {clips[i]['file']} bị loại: {result['problem']}")
+            db.update(job["id"], clips=clips)
+        return sum(not clips[i]["qa"]["ok"] for i in todo)
     if job["settings"].get("mode") == "continuation":
         for i in sorted(todo):
             image, _ = _previous(job, clips[:i])
@@ -254,6 +268,7 @@ def generate_clips(job):
     job_id = job["id"]
     settings = job["settings"]
     chain = settings.get("mode") == "continuation"
+    from_original = settings.get("mode") == "original"
     outputs = 1 if chain else int(settings.get("outputs", 2))
     clips = _existing_clips(job)
     review_clips(job, clips)
@@ -265,6 +280,13 @@ def generate_clips(job):
     def finished():
         """Đủ số clip và đủ thời lượng (theo điểm quay đầu thật), hoặc đã quá nhiều clip lỗi."""
         nonlocal needed
+        if from_original:
+            short = target - _covered(clips, settings)
+            if short <= 0 or _bad(clips) >= max_bad:
+                return True
+            needed = _good(clips) + math.ceil(short / continuation.ANCHOR_CLIP_SECONDS)
+            db.update(job_id, clips_needed=needed)
+            return False
         if chain:
             short = target - _covered(clips, settings)
             if short <= 0:
@@ -325,6 +347,8 @@ def generate_clips(job):
                 while not finished():
                     _check_cancel(job_id)
                     level = prompts.policy_level_for(job["options"], policy_failures)
+                    if from_original:  # về lại tư thế ảnh gốc; chuyển động đổi theo lượt
+                        hint = continuation.anchor_hint(generations)
                     text = prompts.final_prompt((hint + "\n\n" if hint else "") + job["prompt"], level)
                     generations += 1
                     db.update(job_id, generations=generations)
@@ -365,7 +389,7 @@ def generate_clips(job):
                                       # vị trí đầu clip đã đúng ảnh gốc, nên clip trước được kéo dần về đó
                                       "prepared": chain,
                                       # ảnh đầu vào gửi Flow: đo màu khung đầu lệch bao nhiêu (Omni đổi màu)
-                                      **({"start": str(image)} if chain else {})})
+                                      **({"start": str(image)} if chain or from_original else {})})
                         db.update(job_id, clips=clips)
                     progress(f"Lượt {generations}: đang tự kiểm clip")
                     if review_clips(job, clips):
@@ -420,10 +444,10 @@ def _ramps(path, clip, job, frame_count=None, target=None):
         return None, None
 
 
-def _start_ramp(path, clip, job):
+def _start_ramp(path, clip, job, default=None):
     """(gain, shift) đưa màu khung đầu clip về ảnh đầu vào đã gửi Flow. Veo 3.1 Lite giữ nguyên ảnh đó (gần như
     không chỉnh), Omni vẽ lại cả khung đầu (vd. ngả đỏ): không chỉnh thì chỗ nối nhảy màu. None nếu không đo được."""
-    start = clip.get("start")
+    start = clip.get("start") or default
     if not start or not Path(start).is_file():
         return None
     try:
@@ -454,7 +478,14 @@ def assemble_job(job, clips):
 
     _fit_clips(job, clips, use)
     paths = [job_dir(job_id) / "clips" / c["file"] for c in use]
-    if chain:
+    if settings.get("mode") == "original":
+        # Mọi clip bắt đầu từ ảnh gốc: màu mỗi clip chỉnh về ảnh gốc ở khung đầu và khung cắt (Veo đẩy màu nhẹ
+        # trong mỗi clip), giữa hai clip và ở chỗ loop là JOIN_FRAMES khung nội suy.
+        parts = [(path, c["qa"]["keep_frames"], _ramps(path, c, job)[0], None,
+                  _start_ramp(path, c, job, default=job["image_path"]))
+                 for path, c in zip(paths, use)]
+        info = render.render(parts, out, settings, encoding, seam_frames=JOIN_FRAMES, join_frames=JOIN_FRAMES)
+    elif chain:
         # Màu mỗi clip được kéo dần về ảnh gốc tới khung nối, khớp với ảnh nối đã chỉnh màu mà clip sau bắt đầu.
         # Chỉ kéo màu/vị trí một clip về ảnh gốc khi clip sau bắt đầu từ khung đã xử lý (job cũ: khung thô, kéo
         # thì chỗ nối nhảy) — và clip cuối (về khung đầu để loop).
@@ -527,7 +558,7 @@ def run_job(job):
             clips = generate_clips(job)
         else:
             clips = _existing_clips(job)
-            if job["settings"].get("mode") == "continuation":
+            if job["settings"].get("mode") in ("continuation", "original"):
                 review_clips(job, clips)
         _check_cancel(job_id)
         assemble_job(db.get_job(job_id) or job, clips)
