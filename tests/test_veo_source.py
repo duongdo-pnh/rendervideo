@@ -386,6 +386,7 @@ class _FakeSession:
 
     def __init__(self, debug_dir, log=print):
         self.calls = 0
+        self.ui = None
 
     def __enter__(self):
         return self
@@ -521,6 +522,28 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(start.call_args.kwargs, {"default": str(self.tmp / "in.png")})
         self.assertEqual(self.w._covered(done["clips"], settings), 3 * (168 + self.w.JOIN_FRAMES) / 24)
         self.assertEqual(self.assembled, [])
+
+    def test_flow_ui_is_switched_after_repeated_failures_and_the_job_continues(self):
+        from veo_source import flow
+        job = self._job(needed=1, outputs=1)
+        uis = []
+        real_open = _FakeSession.open_project
+        def open_project(session):
+            if flow.preferred_ui() == "classic":
+                raise flow.FlowError("Mở dự án Flow nhưng không thấy ô nhập prompt.", step="open")
+            session.ui = "agent"
+            uis.append(session.ui)
+            return real_open(session)
+        with mock.patch.object(flow, "STATE_FILE", self.tmp / "state.json"), \
+                mock.patch.object(_FakeSession, "open_project", open_project), \
+                mock.patch.dict(os.environ, {"VEO_MAX_ERRORS": "3"}):
+            os.environ.pop("VEO_FLOW_UI", None)
+            self.w.run_job(job)
+            self.assertEqual(flow.preferred_ui(), "agent")
+            self.assertEqual(json.loads((self.tmp / "state.json").read_text())["ui_fails"]["agent"], 0)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["status"], "done", done["message"])
+        self.assertEqual(uis, ["agent"])
 
     def test_chain_final_clip_ends_on_the_first_frame_of_clip_one(self):
         # 10 s: clip 1 (7,5 s) từ ảnh gốc, clip 2 (clip cuối) từ ảnh nối đã xử lý; clip lỗi được tạo bù.
@@ -852,6 +875,29 @@ class ApiTests(unittest.TestCase):
 
 
 class FlowHelpersTests(unittest.TestCase):
+    def test_ui_switches_after_three_failures_in_a_row(self):
+        from veo_source import flow
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(flow, "STATE_FILE", tmp / "s.json"), mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("VEO_FLOW_UI", None)
+            self.assertEqual(flow.preferred_ui(), "classic")  # mặc định: tắt Tác nhân Flow mới
+            self.assertIsNone(flow.ui_result("classic", False))
+            self.assertIsNone(flow.ui_result("classic", True))  # thành công: đếm lại từ đầu
+            self.assertIsNone(flow.ui_result("classic", False))
+            self.assertIsNone(flow.ui_result("classic", False))
+            self.assertEqual(flow.ui_result("classic", False), "agent")
+            self.assertEqual(flow.preferred_ui(), "agent")
+            # Giao diện mới cũng hỏng 3 lần -> quay lại giao diện cũ.
+            for _ in range(2):
+                self.assertIsNone(flow.ui_result("agent", False))
+            self.assertEqual(flow.ui_result("agent", False), "classic")
+            self.assertEqual(flow.preferred_ui(), "classic")
+            # Lỗi ở giao diện không ưu tiên không làm đổi.
+            for _ in range(4):
+                self.assertIsNone(flow.ui_result("agent", False))
+            self.assertEqual(flow.preferred_ui(), "classic")
+            self.assertIsNone(flow.ui_result("unknown", False))
+
     def test_display_env_from_systemd_when_the_worker_has_none(self):
         from veo_source import flow
         out = "HOME=/h\nDISPLAY=:0\nXAUTHORITY=/run/user/1000/gdm/Xauthority\n"

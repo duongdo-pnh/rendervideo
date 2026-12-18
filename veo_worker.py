@@ -133,6 +133,9 @@ SEAM_FRAMES = _int_env("VEO_SEAM_FRAMES", 18)
 # Độ lệch (continuation.drift) giữa khung cắt cuối và khung đầu clip 1 mà chỗ loop bắt đầu trông như biến hình.
 # Trong cùng một clip ~0,2 (job 10 clip 1); clip cuối Veo 3.1 Lite (bỏ qua khung "Kết thúc"): 0,37-0,42.
 LOOP_WARN = 0.3
+# Bước điều khiển giao diện Flow (lỗi ở đây tính vào bộ đếm đổi giao diện cũ <-> Tác nhân Flow).
+UI_STEPS = {"open", "settings", "frame", "prompt", "submit", "generate"}
+UI_NAMES = {"classic": "cũ", "agent": "Tác nhân Flow (/animate)"}
 # Chế độ từ ảnh gốc: số khung nội suy giữa hai clip (và ở chỗ loop), 24 FPS.
 JOIN_FRAMES = _int_env("VEO_JOIN_FRAMES", 12)
 
@@ -337,9 +340,11 @@ def generate_clips(job):
             # Clip cuối: khung "Kết thúc" = khung đầu của clip 1 (không phải ảnh gốc) -> source về đúng khung mở đầu.
             end = _loop_target(job, clips) if final else None
         progress(f"Mở Google Flow ({_good(clips)}/{needed} clip đạt)" + (" · clip cuối" if final else ""))
+        ui = flow.preferred_ui()
         try:
             with flow.FlowSession(job_dir(job_id) / "debug", log=_log) as s:
                 s.open_project()
+                ui = s.ui or ui
                 flow_info = s.apply_settings(aspect=settings.get("aspect", "9:16"), outputs=outputs,
                                              model=_model_for(settings, final)) or {}
                 if chain and s.frame_attached():
@@ -396,6 +401,7 @@ def generate_clips(job):
                         progress(f"Lượt {generations}: {_bad(clips)} clip lỗi đã bị loại, tạo bù "
                                  f"({_good(clips)}/{needed} clip đạt)")
                     errors = 0
+                    flow.ui_result(ui, True)
                     if chain:
                         break  # Flow giữ ảnh cũ, mở dự án riêng cho khung mới
         except (Cancelled, flow.NotLoggedIn):
@@ -405,7 +411,17 @@ def generate_clips(job):
                 raise
             errors += 1
             db.update(job_id, debug=e.debug)
-            _log(f"job {job_id}: flow error #{errors} at {e.step}: {e}")
+            _log(f"job {job_id}: flow error #{errors} at {e.step} ({ui}): {e}")
+            # Lỗi ở bước điều khiển giao diện: đủ UI_FAIL_LIMIT lần liên tiếp thì đổi sang giao diện kia
+            # (cũ <-> Tác nhân Flow) và cho job thêm lượt thử.
+            if e.step in UI_STEPS:
+                switched = flow.ui_result(ui, False)
+                if switched:
+                    _log(f"job {job_id}: giao diện {ui} lỗi {flow.UI_FAIL_LIMIT} lần, chuyển sang {switched}")
+                    progress(f"Giao diện Flow {UI_NAMES[ui]} lỗi liên tiếp — chuyển sang {UI_NAMES[switched]}")
+                    errors = 0
+                    time.sleep(5)
+                    continue
             if errors >= max_errors:
                 raise
             progress(f"Lỗi Flow ({e}); thử lại lần {errors + 1}/{max_errors}")

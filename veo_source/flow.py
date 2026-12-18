@@ -14,6 +14,14 @@ Giao diện Flow (đối chiếu trên trang thật 17/12/2026, tiếng Việt; 
           ô prompt: div role=textbox; nút gửi: button[type=submit]
   kết quả: mỗi video là một <flow-video-tile> mới (mới nhất ở đầu lưới); rê chuột vào ô thì ô tạo thẻ
           <video src="https://flow.google.com/asb/..."> = mp4 gốc 720p, tải bằng cookie của trình duyệt.
+Giao diện mới "Tác nhân Flow" (early access gói Google AI Ultra, đối chiếu 18/12/2026; Google: "type /image,
+/video, or /animate at any time for direct prompt control"):
+  dự án mở vào "Cuộc trò chuyện" (/project/<id>/chat/...); ô chat "Mô tả mục tiêu của bạn…"
+  -> gõ "/animate" (Tạo ảnh động từ khung hình bắt đầu và kết thúc) -> ô "Bắt đầu" / "Kết thúc", ô "Mô tả video",
+  cùng nút cài đặt (tỉ lệ, "Chọn nhóm mô hình": Omni 1.2 Flash / Veo 3.1 - Lite, 720p, x1..x4), tải ảnh như cũ.
+  Bật/tắt bằng công tắc "Sử dụng Tác nhân Flow mới" trong Cài đặt -> Chung.
+App giữ cả hai: dùng giao diện ưu tiên (preferred_ui, mặc định "classic" = tắt Tác nhân); giao diện nào lỗi
+UI_FAIL_LIMIT lần liên tiếp thì đổi ưu tiên sang giao diện kia và bật/tắt công tắc cho khớp.
 Chữ trên giao diện nằm trong UI_TEXT — Flow đổi chữ thì sửa ở đó. Bước nào hỏng thì chụp màn hình +
 lưu HTML vào thư mục debug của job.
 """
@@ -49,6 +57,13 @@ UI_TEXT = {
     "upload": r"tải nội dung|tải lên|upload",
     "add_to_prompt": r"thêm vào câu lệnh|add to prompt",
     "prompt_box": r"bạn muốn tạo|what do you want|create",
+    # giao diện Tác nhân Flow: ô chat, ô prompt của lệnh /animate, lệnh, công tắc trong Cài đặt
+    "agent_box": r"mô tả mục tiêu|describe your goal",
+    "video_box": r"^\s*(mô tả video|describe (the |your )?video)\s*$",
+    "animate_cmd": r"/animate",
+    "agent_switch": r"tác nhân flow mới|new flow agent",
+    "flow_settings": r"^\s*(cài đặt|settings)\s*$",
+    "intro_close": r"^\s*(bắt đầu|get started|bỏ qua|skip|đã hiểu|got it)\s*$",
     "credits": r"(\d+)\s*(tín dụng|credits?)",
     "failed": r"không thành công|thất bại|failed|something went wrong|đã xảy ra lỗi|couldn.t generate|"
               r"không thể tạo|unable to generate",
@@ -243,7 +258,8 @@ def _launch(chrome, headless, url):
         proc = subprocess.Popen(args, stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env,
                                 start_new_session=True)
     mode = "headless" if headless else "visible"
-    state = {k: v for k, v in _read_state().items() if k in ("logged_in", "checked_at", "account")}
+    state = {k: v for k, v in _read_state().items()
+             if k in ("logged_in", "checked_at", "account", "ui_pref", "ui_fails")}
     STATE_FILE.write_text(json.dumps({**state, "pid": proc.pid, "mode": mode, "started": time.time()}))
     for _ in range(100):
         if browser_info() is not None:
@@ -365,6 +381,39 @@ def _remember_login(logged_in, account=None):
         pass
 
 
+# ---------------------------------------------------------------- giao diện cũ / mới
+
+UIS = ("classic", "agent")
+UI_FAIL_LIMIT = int(os.environ.get("VEO_UI_FAIL_LIMIT", "3"))
+
+
+def preferred_ui():
+    """Giao diện Flow app đang dùng: "classic" (tắt Tác nhân Flow mới) hoặc "agent" (lệnh /animate)."""
+    ui = _read_state().get("ui_pref") or os.environ.get("VEO_FLOW_UI", "classic")
+    return ui if ui in UIS else "classic"
+
+
+def ui_result(ui, ok):
+    """Ghi kết quả một lần dùng giao diện `ui`. Lỗi UI_FAIL_LIMIT lần liên tiếp ở giao diện đang ưu tiên thì
+    đổi ưu tiên sang giao diện kia. Trả về giao diện mới nếu vừa đổi, None nếu không."""
+    if ui not in UIS:
+        return None
+    state = _read_state()
+    fails = dict(state.get("ui_fails") or {})
+    fails[ui] = 0 if ok else int(fails.get(ui, 0)) + 1
+    switched = None
+    if not ok and fails[ui] >= UI_FAIL_LIMIT and ui == preferred_ui():
+        switched = UIS[1 - UIS.index(ui)]
+        state["ui_pref"] = switched
+        fails[ui] = 0
+    state["ui_fails"] = fails
+    try:
+        STATE_FILE.write_text(json.dumps(state))
+    except OSError:
+        pass
+    return switched
+
+
 # ---------------------------------------------------------------- phiên Flow
 
 _COMPOSER_JS = """() => {
@@ -388,6 +437,7 @@ class FlowSession:
         self.model_name = None
         self.credits = None
         self._src_tiles = {}
+        self.ui = None  # "classic" | "agent", biết sau open_project
 
     # -- vòng đời
     def __enter__(self):
@@ -494,9 +544,106 @@ class FlowSession:
             end = time.time() + 30
             while "/project/" not in self.page.url and time.time() < end:
                 time.sleep(0.5)
-        if self._wait_role("textbox", "prompt_box", 30) is None:
-            self.fail("open", "Mở dự án Flow nhưng không thấy ô nhập prompt.")
+        self.ui = self._detect_ui(30)
+        want = preferred_ui()
+        if self.ui is not None and self.ui != want and self._set_agent_ui(want == "agent"):
+            self.log(f"[veo] Flow: chuyển giao diện {self.ui} -> {want}")
+            self.page.goto(self._project_url(), wait_until="domcontentloaded", timeout=60_000)
+            self.ui = self._detect_ui(30)
+        if self.ui is None:
+            self.fail("open", "Mở dự án Flow nhưng không thấy ô nhập prompt (cả giao diện cũ lẫn Tác nhân Flow).")
+        self._project = self._project_url()
+        if self.ui == "agent":
+            self._enter_animate()
         time.sleep(1)
+
+    # -- giao diện cũ / Tác nhân Flow
+    def _project_url(self):
+        m = re.search(r"(https://[^/]+/project/[^/?#]+)", self.page.url)
+        return m.group(1) if m else self.page.url
+
+    def _dismiss_intro(self):
+        """Hộp giới thiệu ("A more powerful Flow" -> Bắt đầu) và hướng dẫn từng bước (Bỏ qua) của giao diện mới.
+        Chỉ tìm trong lớp phủ: ô khung hình "Bắt đầu" của /animate nằm ngoài lớp phủ."""
+        overlay = self.page.locator(".cdk-overlay-container")
+        if not overlay.count():
+            return
+        for _ in range(3):
+            btn = self._role("button", "intro_close", scope=overlay)
+            if btn is None:
+                return
+            try:
+                btn.click(timeout=5_000)
+            except Exception:
+                return
+            time.sleep(1.5)
+
+    def _detect_ui(self, seconds):
+        """Chờ ô nhập của giao diện cũ ("classic") hoặc Tác nhân Flow ("agent"); None nếu không thấy."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if "/chat" in self.page.url:  # Tác nhân mở vào cuộc trò chuyện: về "Tất cả nội dung nghe nhìn"
+                self.page.goto(self._project_url(), wait_until="domcontentloaded", timeout=60_000)
+                time.sleep(2)
+            self._dismiss_intro()
+            if self._role("textbox", "agent_box") is not None or self._role("textbox", "video_box") is not None:
+                return "agent"
+            if self._role("textbox", "prompt_box") is not None:
+                return "classic"
+            time.sleep(1)
+        return None
+
+    def _set_agent_ui(self, on):
+        """Bật/tắt "Sử dụng Tác nhân Flow mới" trong Cài đặt. True nếu đã đổi."""
+        btn = self._visible(self.page.get_by_role("button", name=_rx("flow_settings")))
+        if btn is None:
+            self.log("[veo] Flow: không thấy nút Cài đặt để đổi giao diện")
+            return False
+        btn.click()
+        switch = self._wait_role("switch", "agent_switch", 10)
+        changed = False
+        if switch is None:
+            self.log("[veo] Flow: Cài đặt không có công tắc Tác nhân Flow mới")
+        elif (switch.get_attribute("aria-checked") == "true") != on:
+            switch.click()
+            time.sleep(2)
+            changed = True
+        self._close_popups()
+        return changed
+
+    def _back_to_media(self):
+        """Tác nhân Flow: gửi lệnh xong trang chuyển sang cuộc trò chuyện, ở đó rê chuột không ra link mp4.
+        Quay về "Tất cả nội dung nghe nhìn" của dự án: ô video ở đây giống giao diện cũ."""
+        end = time.time() + 20
+        while "/chat" not in self.page.url and time.time() < end:
+            time.sleep(0.5)
+        time.sleep(2)
+        self.page.goto(getattr(self, "_project", None) or self._project_url(),
+                       wait_until="domcontentloaded", timeout=60_000)
+        time.sleep(3)
+        self._dismiss_intro()
+
+    def _enter_animate(self):
+        """Giao diện Tác nhân: vào lệnh /animate (khung "Bắt đầu"/"Kết thúc" như chế độ Khung hình cũ)."""
+        if self._role("button", "start_slot") is not None and self._role("textbox", "video_box") is not None:
+            return
+        box = self._wait_role("textbox", "agent_box", 15)
+        if box is None:
+            self.fail("open", "Giao diện Tác nhân Flow: không thấy ô nhập để gõ /animate.")
+        box.click()
+        self.page.keyboard.type("/animate", delay=60)
+        option = None
+        end = time.time() + 10
+        while option is None and time.time() < end:
+            option = self._visible(self.page.get_by_role("option").filter(has_text=_rx("animate_cmd")))
+            if option is None:
+                time.sleep(0.5)
+        if option is None:
+            self.fail("open", "Giao diện Tác nhân Flow: không có lệnh /animate.")
+        option.click()
+        if self._wait_role("button", "start_slot", 10) is None:
+            self.fail("open", "Giao diện Tác nhân Flow: vào /animate nhưng không thấy ô “Bắt đầu”.")
+        time.sleep(0.5)
 
     def _settings_button(self):
         el = self._visible(self.page.locator("button").filter(has_text=re.compile(r"\bx[1-4]\s*$")))
@@ -515,7 +662,7 @@ class FlowSession:
             self.fail("settings", "Không thấy nút cài đặt tạo video trên Flow.")
         btn.click()
         time.sleep(1)
-        for key, label in (("video", "Video"), ("frames", "Khung hình")):
+        for key, label in (() if self.ui == "agent" else (("video", "Video"), ("frames", "Khung hình"))):
             el = self._wait_role("radio", key, 5)
             if el is None:
                 self.fail("settings", f"Không thấy lựa chọn “{label}” trong cài đặt Flow.")
@@ -541,7 +688,7 @@ class FlowSession:
         self.credits = int(m.group(1)) if m else None
         self._close_popups()
         summary = self.settings_summary()
-        if f"x{n}" not in summary or not re.search(r"video", summary, re.I):
+        if f"x{n}" not in summary or (self.ui != "agent" and not re.search(r"video", summary, re.I)):
             self.fail("settings", f"Cài đặt Flow không nhận ({summary or 'không đọc được'}).")
         self.log(f"[veo] Flow: {summary} · model {self.model_name} · {self.credits} tín dụng/lượt")
         return {"model": self.model_name, "credits": self.credits, "summary": summary}
@@ -620,7 +767,7 @@ class FlowSession:
 
     # -- tạo video
     def fill_prompt(self, prompt):
-        box = self._wait_role("textbox", "prompt_box", 10)
+        box = self._wait_role("textbox", "video_box" if self.ui == "agent" else "prompt_box", 10)
         if box is None:
             self.fail("prompt", "Không thấy ô nhập prompt trên Flow.")
         box.click()
@@ -699,6 +846,8 @@ class FlowSession:
         link mp4 của các video xong. Không video nào xong mà có ô báo vi phạm chính sách -> PolicyRejected."""
         timeout = timeout or float(os.environ.get("VEO_GENERATE_TIMEOUT", "900"))
         self._close_popups()
+        if self.ui == "agent":
+            self._enter_animate()  # "Xoá câu lệnh sau khi gửi" có thể bỏ lệnh sau mỗi lượt
         self.upload_first_frame(image_path)
         if end_image_path:
             self.upload_last_frame(end_image_path)
@@ -707,6 +856,8 @@ class FlowSession:
         if _rx("out_of_credits").search(self.body_text()):
             raise OutOfCredits(debug=self.snapshot("credits"))
         self.submit()
+        if self.ui == "agent":
+            self._back_to_media()
         start = time.time()
         srcs, states = {}, {}
         while time.time() - start < timeout:
