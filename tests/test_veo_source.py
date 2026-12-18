@@ -762,7 +762,7 @@ class ApiTests(unittest.TestCase):
         r = self._create()
         self.assertEqual(r.status_code, 201, r.text)
         job = r.json()
-        self.assertEqual(job["clips_needed"], 5)  # 90 s chọn -> source 60 s, quay đầu tự chọn (~6,5 s mỗi clip)
+        self.assertEqual(job["clips_needed"], 7)  # đủ 90 s (không lặp source), quay đầu tự chọn (~6,5 s mỗi clip)
         self.assertIn("Anh nhìn thẳng", job["prompt"])
         self.assertEqual(job["status"], "pending")
         img = self.c.get(job["image_url"])
@@ -772,11 +772,17 @@ class ApiTests(unittest.TestCase):
 
     def test_continuation_settings(self):
         job = self._create(mode="continuation", outputs="4", interpolate="true", clean_logo="true").json()
-        self.assertEqual(job["clips_needed"], 8)  # 90 s chọn -> source 60 s (lặp cho đủ), 8 clip 191 khung
+        self.assertEqual(job["clips_needed"], 12)  # đủ 90 s (không lặp source), clip 191 khung
         self.assertEqual(job["settings"]["outputs"], 1)
         self.assertTrue(job["settings"]["interpolate"])
         self.assertTrue(job["settings"]["clean_logo"])
         self.assertEqual(self._create(mode="unknown").status_code, 422)
+
+    def test_original_mode_plans_clips_for_the_whole_length(self):
+        job = self._create(mode="original", outputs="2", target_seconds="180").json()
+        self.assertEqual(job["settings"]["mode"], "original")
+        self.assertEqual(job["settings"]["outputs"], 2)
+        self.assertEqual(job["clips_needed"], 24)  # 180 s / 7,5 s mỗi clip, không lặp source
 
     def test_hybrid_settings_and_postprocessing_on_reassemble(self):
         job = self._create(mode="hybrid", turn_min_seconds="0").json()

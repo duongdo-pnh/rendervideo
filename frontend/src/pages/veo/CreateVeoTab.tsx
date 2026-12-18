@@ -25,8 +25,8 @@ import {
 
 const VEO_FPS = 24
 const DURATIONS = [60, 90, 120, 180]
-// Veo chỉ tạo source tối đa chừng này (backend assemble.SOURCE_MAX_SECONDS); dài hơn thì lặp source cho đủ.
-const SOURCE_MAX_SECONDS = 60
+// Tín dụng Flow mỗi video (gói hiện tại); Fast/Quality chưa biết.
+const CREDITS: Partial<Record<VeoModel, number>> = { lite: 10, omni: 24 }
 // Chế độ từ ảnh gốc: mỗi clip góp ~7,5 s (cắt quanh giây 7 + 0,5 s nội suy), như continuation.ANCHOR_CLIP_SECONDS.
 const ORIGINAL_CLIP_SECONDS = 7.5
 
@@ -118,7 +118,7 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
 
   const perRound = chain ? 1 : outputs
   const plan = useMemo(() => {
-    const seconds = Math.max(10, Math.min(SOURCE_MAX_SECONDS, target))
+    const seconds = Math.max(10, target)  // tạo đủ clip cho cả thời lượng, không lặp source
     if (mode === 'hybrid') return clipsNeeded(seconds, 8, blend, 4)
     if (mode === 'original') {
       const clips = Math.ceil(seconds / ORIGINAL_CLIP_SECONDS)
@@ -243,11 +243,12 @@ export function CreateVeoTab({ status, onCreated }: { status: VeoStatus | null; 
               </div>
               <p className="mt-1.5 text-xs text-slate-500">
                 Ước tính <strong>{plan.clips} clip</strong> Veo (~{rounds} lượt × {perRound} video) → source ≈ {Math.floor(plan.seconds / 60)}p
-                {Math.floor(plan.seconds % 60)}s. Có thể cần thêm lượt để đủ thời lượng.
+                {Math.floor(plan.seconds % 60)}s{CREDITS[model] !== undefined && <>, khoảng <strong>{plan.clips * CREDITS[model]!} tín dụng</strong></>}.
+                Có thể cần thêm lượt (clip lỗi được tạo bù) để đủ thời lượng.
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Veo tạo source tối đa <strong>{SOURCE_MAX_SECONDS}s</strong>; chọn dài hơn thì source được lặp lại cho đủ.
-                {chain && ' Chỗ lặp lại được tự nối mượt về khung đầu (không tốn thêm credit).'}
+                Tạo đủ clip cho cả thời lượng đã chọn, không lặp lại source.
+                {chain && ' Cuối video được nối mượt về khung đầu.'}
               </p>
             </div>
           </div>

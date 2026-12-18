@@ -275,7 +275,7 @@ def generate_clips(job):
     needed = job["clips_needed"]
     max_bad = _int_env("VEO_MAX_BAD_CLIPS", 6)
 
-    target = assemble.source_seconds(job["target_seconds"])  # dài hơn thì lặp source khi ghép
+    target = assemble.source_seconds(job["target_seconds"])  # đủ cả thời lượng (trừ khi đặt VEO_SOURCE_MAX_SECONDS)
 
     def finished():
         """Đủ số clip và đủ thời lượng (theo điểm quay đầu thật), hoặc đã quá nhiều clip lỗi."""

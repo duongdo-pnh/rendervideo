@@ -276,7 +276,7 @@ async def create_job(
     settings.update(mode=mode, interpolate=interpolate, clean_logo=clean_logo)
     if mode == "continuation" and final_model and final_model != model:
         settings["final_model"] = final_model
-    # Veo chỉ tạo source tối đa assemble.SOURCE_MAX_SECONDS (60 s); video dài hơn thì lặp source khi ghép.
+    # Tạo đủ clip cho cả thời lượng (VEO_SOURCE_MAX_SECONDS > 0 thì giới hạn source và lặp lại khi ghép).
     source = assemble.source_seconds(target_seconds)
     if mode == "hybrid":
         # Bắt đầu từ số tối thiểu, tăng dần theo thời lượng thực đã phân tích.

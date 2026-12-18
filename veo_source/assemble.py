@@ -25,13 +25,16 @@ import tempfile
 KEEP_SECONDS = 7 + 19 / 30  # "7:19" trên timeline CapCut 30 fps = 7,633 giây
 TURN_MIN_SECONDS = 6.0      # điểm quay đầu tự chọn trong [6,0 s, 7,633 s]; 0 = cắt cứng ở KEEP_SECONDS
 BLEND_FRAMES = 2
-# Source tạo trên Veo dài tối đa chừng này; video dài hơn thì lặp lại source (loop_to) cho đủ.
-SOURCE_MAX_SECONDS = float(os.environ.get("VEO_SOURCE_MAX_SECONDS", "60"))
+# Mặc định tạo đủ clip cho cả thời lượng đã chọn (0 = không giới hạn). Đặt > 0 thì source chỉ dài tối đa chừng
+# đó, video dài hơn thì lặp lại source (loop_to) cho đủ.
+SOURCE_MAX_SECONDS = float(os.environ.get("VEO_SOURCE_MAX_SECONDS", "0"))
 
 
 def source_seconds(target_seconds):
     """Thời lượng source cần tạo trên Veo cho một video dài `target_seconds`."""
-    return min(float(target_seconds), SOURCE_MAX_SECONDS)
+    if SOURCE_MAX_SECONDS > 0:
+        return min(float(target_seconds), SOURCE_MAX_SECONDS)
+    return float(target_seconds)
 
 
 class AssembleError(RuntimeError):

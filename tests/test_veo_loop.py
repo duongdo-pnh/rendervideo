@@ -1,6 +1,6 @@
 """Veo continuation without drift: the Veo watermark is removed and colours are pulled back to the original
 before a frame is sent as the next clip's start; the last clip ends on the original image so the source loops;
-a source longer than 60 s is not generated, the 60 s source is looped instead."""
+clips are generated for the whole chosen length (a source cap, if set, is looped instead)."""
 import subprocess
 import tempfile
 import unittest
@@ -269,10 +269,11 @@ class RenderAndLoopTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("Không trở về gần ảnh gốc", result["problem"])
 
-    def test_source_is_capped_at_60_seconds(self):
+    def test_source_covers_the_whole_length_unless_capped(self):
         self.assertEqual(assemble.source_seconds(30), 30)
-        self.assertEqual(assemble.source_seconds(180), assemble.SOURCE_MAX_SECONDS)
-        self.assertEqual(assemble.SOURCE_MAX_SECONDS, 60)
+        self.assertEqual(assemble.source_seconds(180), 180)  # mặc định tạo đủ cả thời lượng
+        with mock.patch.object(assemble, "SOURCE_MAX_SECONDS", 60.0):
+            self.assertEqual(assemble.source_seconds(180), 60)
 
     def test_loop_to_repeats_the_source_to_the_chosen_length(self):
         tmp = Path(tempfile.mkdtemp())
