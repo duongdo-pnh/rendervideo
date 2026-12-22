@@ -8,18 +8,17 @@ import shutil
 import uuid
 from pathlib import Path
 
-from . import assemble, continuation, prompts
+from . import assemble, prompts
 from . import db as vdb
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 ASPECTS = ("9:16", "16:9")
 # lite = Veo 3.1 Lite, omni = Omni 1.2 Flash (Flow); fast/quality cho gói có Veo Fast/Quality.
 MODELS = ("lite", "fast", "quality", "omni")
-# Job mới chỉ còn nối tiếp bằng MediaPipe. Các cách ghép cũ (original/reverse/hybrid) giữ trong worker để job đã tạo
-# bằng chúng vẫn xem và ghép lại được.
-MODES = ("continuation", "pool", "loop")  # loop: mỗi clip Omni bắt đầu và kết thúc đúng ảnh gốc  # pool: mọi clip từ ảnh gốc, ghép đoạn giống nhau không theo thứ tự (veo_source.pool)
+# Worker vẫn đọc được job cũ dùng original, reverse hoặc hybrid.
+MODES = ("continuation", "pool", "loop")
 POOL_CLIP_SECONDS = 6.0
-LOOP_CLIP_SECONDS = 7.9  # vòng Omni: cả clip 8 s (khung cuối = ảnh gốc), chỗ nối chỉ vài khung  # ước tính mỗi clip của chế độ ghép đoạn góp chừng này giây dùng được
+LOOP_CLIP_SECONDS = 7.9
 MIN_SECONDS, MAX_SECONDS = 10, 600
 
 
@@ -56,9 +55,8 @@ def check_seconds(value):
 
 def create(jobs_dir, data, ext, *, name="", stem="anh", target_seconds=90, options=None, prompt="",
            template_id=None, aspect="9:16", model="lite", final_model="", reset_every=0, outputs=2,
-           keep_seconds=assemble.KEEP_SECONDS, blend_frames=assemble.BLEND_FRAMES,
-           turn_min_seconds=assemble.TURN_MIN_SECONDS, mode="continuation", interpolate=False, clean_logo=False,
-           regen_frames=False, seam_agent=True, lite_only=False, agent_cuts=False, drive_folder=None):
+           mode="continuation", clean_logo=False,
+           regen_frames=False, seam_agent=True, lite_only=False, agent_cuts=False, drive_folder=None, smart_seams=False):
     """Kiểm tham số, lưu ảnh vào `jobs_dir/<id>/input<ext>` và tạo job chờ worker. Trả về job (dict).
     drive_folder: thư mục con trên Drive cho source (job akali: `veo__job<id>`); None = thư mục ngày lúc xong."""
     ext = (ext or "").lower()
@@ -67,8 +65,6 @@ def create(jobs_dir, data, ext, *, name="", stem="anh", target_seconds=90, optio
     check_seconds(target_seconds)
     if mode not in MODES:
         raise JobError("Cách ghép: continuation (nối tiếp), loop (vòng Omni) hoặc pool (ghép đoạn từ ảnh gốc).")
-    if mode == "hybrid":
-        turn_min_seconds, keep_seconds = 4.0, 8.0
     if aspect not in ASPECTS:
         raise JobError("Tỉ lệ khung chỉ nhận 9:16 hoặc 16:9.")
     if model not in MODELS or (final_model and final_model not in MODELS):
@@ -79,11 +75,6 @@ def create(jobs_dir, data, ext, *, name="", stem="anh", target_seconds=90, optio
         outputs = 1
     if reset_every and not 2 <= reset_every <= 10:
         raise JobError("Quay về ảnh gốc: cứ 2 đến 10 clip một lần (0 = tắt).")
-    if not 3 <= keep_seconds <= 8:
-        raise JobError("Giữ mỗi clip phải từ 3 đến 8 giây.")
-    if not 0 <= blend_frames <= 12:
-        raise JobError("Số khung hoà trộn ở mối nối phải từ 0 đến 12.")
-    check_turn_min(turn_min_seconds)
     opts = prompts.options_from(options)
     text = (prompt or "").strip() or prompts.base_prompt(template_body(template_id), opts)
     if len(text) > 5000:
@@ -93,16 +84,15 @@ def create(jobs_dir, data, ext, *, name="", stem="anh", target_seconds=90, optio
 
     if mode == "loop" and model == "lite":
         model = "omni"  # vòng Omni cần model bám khung "Kết thúc"; Veo 3.1 Lite bỏ qua khung đó
-    settings = {"aspect": aspect, "model": model, "outputs": outputs, "keep_seconds": keep_seconds,
-                "blend_frames": blend_frames, "turn_min_seconds": turn_min_seconds}
-    # Không nội suy 24 -> 30 FPS: 4/5 khung xuất là khung nội suy (trộn hai khung), mờ hơn khung Veo thật. `interpolate`
-    # giữ trong chữ ký cho lời gọi cũ, bỏ qua.
-    settings.update(mode=mode, interpolate=False, clean_logo=clean_logo)
+    settings = {"aspect": aspect, "model": model, "outputs": outputs, "mode": mode,
+                "interpolate": False, "clean_logo": clean_logo}
+    if smart_seams:
+        settings["smart_seams"] = True
     if mode == "continuation" and regen_frames:
         settings["regen_frames"] = True  # sửa ảnh nối bằng Nano Banana trước mỗi clip nối tiếp
     if mode == "continuation" and agent_cuts and seam_agent:
         settings["agent_cuts"] = True  # thử nghiệm: agent agy quyết định hết chỗ cắt, máy không chấm điểm
-    if mode in ("continuation", "loop", "pool") and not seam_agent:
+    if not seam_agent:
         settings["seam_agent"] = False  # không hỏi agent Antigravity (ảnh nối, động tác, chỗ nối)
     if mode == "continuation" and reset_every:
         settings["reset_every"] = reset_every
@@ -119,19 +109,12 @@ def create(jobs_dir, data, ext, *, name="", stem="anh", target_seconds=90, optio
         settings["final_model"] = final_model
     # Tạo đủ clip cho cả thời lượng (VEO_SOURCE_MAX_SECONDS > 0 thì giới hạn source và lặp lại khi ghép).
     source = assemble.source_seconds(target_seconds)
-    if mode == "hybrid":
-        # Bắt đầu từ số tối thiểu, tăng dần theo thời lượng thực đã phân tích.
-        needed = assemble.pairs_needed(source, 8, 24.0, blend_frames)
-    elif mode == "continuation":
+    if mode == "continuation":
         needed = math.ceil((source * 24 - 1) / 191)
     elif mode == "pool":
         needed = math.ceil(source / POOL_CLIP_SECONDS)
-    elif mode == "loop":
+    else:  # loop
         needed = math.ceil(source / LOOP_CLIP_SECONDS)
-    elif mode == "original":
-        needed = math.ceil(source / continuation.ANCHOR_CLIP_SECONDS)
-    else:
-        needed = assemble.pairs_needed(source, keep_seconds, 24.0, blend_frames, turn_min_seconds)
 
     jobs_dir = Path(jobs_dir)
     staging = jobs_dir / f".new-{uuid.uuid4().hex}"

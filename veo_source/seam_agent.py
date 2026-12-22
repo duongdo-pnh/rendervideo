@@ -7,7 +7,7 @@
 2. ask — lúc ghép: mỗi chỗ nối có vài cách cắt render.tune_seams đã chấm điểm (gia tốc, bước điểm ảnh); agent xem
    từng cách (khung cuối clip trước, khung giữa đoạn nội suy, khung đầu clip sau) rồi chọn một. Trước 21/12 agent tự
    nghĩ số khung cắt chỉ dựa vào tốc độ ghi trên ảnh nhỏ: job 41 cả 3 đề xuất đều làm chỗ nối xấu hơn và bị bỏ.
-   Giờ mọi lựa chọn đều đã đạt điểm, agent không làm chỗ nối xấu đi được.
+   Agent có thể từ chối cả nhóm nếu mọi phương án đều có lỗi nhìn thấy được.
 
 Agent mở ảnh bằng công cụ đọc file của nó (chạy trong thư mục chứa ảnh) và trả JSON theo schema. Không có agy / chưa
 đăng nhập / hết hạn mức / lỗi / quá giờ: trả None hoặc {}, app dùng lựa chọn tốt nhất theo điểm như cũ."""
@@ -43,16 +43,8 @@ current directory:
 Open each image with your file viewing tool and look at it carefully. Do not run commands, do not write or edit
 files, do not use any other tool.
 
-What the automatic system already measured and fixed (do NOT judge these, you cannot see them at this size anyway):
-- Colour, brightness and the position/size of the person are matched across every join.
-- Sharpness is matched between clips (one AI model draws sharper than the other).
-- When clip B is a different AI rendering of the same pose (fine details such as lace, fabric pattern and
-  background texture are redrawn), the details are handed over gradually during the first frames of B. Joins marked
-  "detail handover" below get this; a slight softness or texture change in B1..B{head} is expected and fine.
-- Speed: the numbers below are the automatic motion check. "jump" = the largest frame-to-frame change at the join
-  divided by the normal change inside the clips, "accel" = the same for change of speed or direction. About 1.0 is
-  a perfect join; above 2.0 is a visible jerk. Option 1 has the best numbers.
-
+Option 1 is the CPU preference. Jump and acceleration are relative motion estimates.
+Check the actual images for visual defects even when these numbers look good.
 What only you can see, and what decides the choice:
 - the head, both hands and the product move on smoothly from A-{tail}..A-1 into B1..B{head}: the same direction,
   no hand or head jumping to another place, no gesture reversing or restarting,
@@ -63,10 +55,12 @@ What only you can see, and what decides the choice:
 
 Each image shows the OPTIONS for one join, one option per row (big number on the left). In a row, from left to
 right: the last {tail} frames of clip A (A-{tail} ... A-1), the middle in-between frame, then the first {head} frames
-of clip B (B1 ... B{head}). These are exactly the frames that will be in the final video.
+of clip B (B1 ... B{head}). These are previews before final encoding and retiming. Additional detail rows, if present, show close-ups for that option.
 {facts}
 Choose a higher option only when you see a concrete problem in option 1 (name it) that the other option does not
-have. If they look equally good, choose 1.
+have. If they look equally good, choose 1. If ALL options have visible defects that make the
+join unacceptable (e.g. a warped face or product), return option 0 and explain the defect.
+Do not choose 0 for uncertainty. Write the reason in Vietnamese.
 Answer only with the JSON object: "joins" lists one entry per image, with "image" set to its file name, "option"
 the chosen option number, and a short "reason" naming what you saw."""
 
@@ -216,6 +210,8 @@ def _run(work_dir, prompt, schema, effort, log):
                              cwd=work_dir, capture_output=True, text=True, timeout=TIMEOUT + 30)
         (Path(work_dir) / "agent.json").write_text(run.stdout or "", encoding="utf-8")
         result = json.loads(run.stdout.strip().splitlines()[-1]) if run.stdout.strip() else {}
+        if not isinstance(result, dict):
+            return None
         if result.get("status") != "SUCCESS":
             error = result.get("error") or run.stderr.strip()[-300:] or f"mã thoát {run.returncode}"
             _pause_on_quota(error)
@@ -223,7 +219,7 @@ def _run(work_dir, prompt, schema, effort, log):
             return None
         answer = result.get("structured_output") or json.loads(result.get("response") or "{}")
         return answer if isinstance(answer, dict) else None
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired) as e:
         log(f"agent Antigravity không trả lời được: {e}")
         return None
 
@@ -312,6 +308,15 @@ def seam_sheet(options, out):
                             (number.shape[0] // 2 + 68, f"accel {o['motion']:.1f}")):
                 cv2.putText(number, text, (6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1, cv2.LINE_AA)
         rows.append(np.hstack([number] + cells))
+        # Ảnh cận cùng tọa độ qua biên, kể cả khi vùng chuyển động chính ở nơi khác.
+        boxes = [b for name, b in o.get("boxes", {}).items() if name != "ảnh"]
+        if boxes:
+            seq = [o["tail"][-1], o.get("mid") if o.get("mid") is not None else o["head"][0], o["head"][-1]]
+            crops = [cv2.resize(_crop(f, b), (138, 138)) for b in boxes for f in seq]
+            strip = np.hstack(crops)
+            if strip.shape[1] > rows[-1].shape[1]:
+                strip = cv2.resize(strip, (rows[-1].shape[1], 138))
+            rows.append(cv2.copyMakeBorder(strip, 0, 0, 0, rows[-1].shape[1]-strip.shape[1], cv2.BORDER_CONSTANT))
         rows.append(np.full((8, rows[-1].shape[1], 3), (0, 0, 200), np.uint8))
     return _write(np.vstack(rows[:-1]), out)
 
@@ -433,12 +438,14 @@ def ask(work_dir, views, log=lambda msg: None):
         i = names.get(str(entry.get("image", "")).strip())
         if i is None or i in out:
             continue
-        try:
-            k = int(entry["option"]) - 1
-        except (KeyError, TypeError, ValueError):
+        option = entry.get("option")
+        if type(option) is not int or not isinstance(entry.get("reason"), str):
             continue
-        if 0 <= k < len(views[i]):
-            out[i] = {"option": k, "reason": str(entry.get("reason", ""))[:300]}
+        reason = entry["reason"].strip()[:300]
+        if option == 0 and reason:
+            out[i] = {"reject": True, "reason": reason}
+        elif 1 <= option <= len(views[i]):
+            out[i] = {"option": option-1, "reason": reason}
     return out
 
 

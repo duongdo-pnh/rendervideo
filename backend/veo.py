@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from veo_source import assemble, flow, jobs, prompts
+from veo_source import flow, jobs, prompts
 from veo_source import db as vdb
 
 router = APIRouter(prefix="/api/veo", tags=["veo"])
@@ -115,9 +115,6 @@ def status():
             "aspect": "9:16",
             "model": "lite",
             "outputs": 2,
-            "keep_seconds": round(assemble.KEEP_SECONDS, 3),
-            "turn_min_seconds": assemble.TURN_MIN_SECONDS,
-            "blend_frames": assemble.BLEND_FRAMES,
         },
     }
 
@@ -256,14 +253,11 @@ async def create_job(
     final_model: str = Form(""),
     reset_every: int = Form(0),
     outputs: int = Form(2),
-    keep_seconds: float = Form(assemble.KEEP_SECONDS),
-    blend_frames: int = Form(assemble.BLEND_FRAMES),
-    turn_min_seconds: float = Form(assemble.TURN_MIN_SECONDS),
     mode: str = Form("continuation"),
-    interpolate: bool = Form(False),
     clean_logo: bool = Form(False),
     regen_frames: bool = Form(False),
     seam_agent: bool = Form(True),
+    smart_seams: bool = Form(True),
     lite_only: bool = Form(False),
     agent_cuts: bool = Form(False),
 ):
@@ -278,9 +272,8 @@ async def create_job(
                           stem=Path(image.filename or "anh").stem, target_seconds=target_seconds, options=opts,
                           prompt=prompt, template_id=template_id, aspect=aspect, model=model,
                           final_model=final_model, reset_every=reset_every, outputs=outputs,
-                          keep_seconds=keep_seconds, blend_frames=blend_frames, turn_min_seconds=turn_min_seconds,
-                          mode=mode, interpolate=interpolate, clean_logo=clean_logo, regen_frames=regen_frames,
-                          seam_agent=seam_agent, lite_only=lite_only, agent_cuts=agent_cuts)
+                          mode=mode, clean_logo=clean_logo, regen_frames=regen_frames,
+                          smart_seams=smart_seams, seam_agent=seam_agent, lite_only=lite_only, agent_cuts=agent_cuts)
     except jobs.JobError as e:
         raise HTTPException(e.status, str(e)) from None
     return _public(_get(job["id"]))
@@ -338,8 +331,9 @@ class AssembleIn(BaseModel):
     keep_seconds: Optional[float] = None
     blend_frames: Optional[int] = None
     turn_min_seconds: Optional[float] = None
-    interpolate: Optional[bool] = None
     clean_logo: Optional[bool] = None
+    smart_seams: Optional[bool] = None
+    seam_agent: Optional[bool] = None
 
 
 def _check_turn_min(value):
@@ -361,6 +355,9 @@ def reassemble(job_id: int, body: AssembleIn):
         raise HTTPException(422, "Chọn ít nhất một clip của job này để ghép.")
     settings = dict(job["settings"])
     settings["interpolate"] = False  # đã bỏ nội suy 30 FPS: ghép lại job cũ cũng xuất 24 FPS
+    for key in ("smart_seams", "seam_agent"):
+        if getattr(body, key) is not None:
+            settings[key] = getattr(body, key)
     if body.clean_logo is not None:
         settings["clean_logo"] = body.clean_logo
     if body.keep_seconds is not None:

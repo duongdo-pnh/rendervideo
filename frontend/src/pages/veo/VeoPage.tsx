@@ -48,7 +48,7 @@ export default function VeoPage() {
         {tab === 'create' && (
           <>
             <BrowserCard status={status} onChanged={setStatus} />
-            <CreateVeoTab status={status} onCreated={() => go('jobs')} />
+            <CreateVeoTab onCreated={() => go('jobs')} />
           </>
         )}
         {tab === 'jobs' && <VeoJobsTab />}

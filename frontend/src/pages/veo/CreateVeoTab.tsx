@@ -19,7 +19,6 @@ import {
   type VeoOptions,
   type VeoPose,
   type VeoPromptTemplate,
-  type VeoStatus,
 } from '../../api/veo'
 
 const VEO_FPS = 24
@@ -45,8 +44,9 @@ const MODEL_OPTIONS: { label: string; value: VeoModel }[] = [
   { label: 'Veo 3.1 Quality (nếu gói có)', value: 'quality' },
 ]
 
-/** Tạo job Veo: nối tiếp bằng khung cuối (MediaPipe đọc chuyển động cuối clip), cứ N clip quay về ảnh gốc. */
-export function CreateVeoTab({ onCreated }: { status: VeoStatus | null; onCreated: () => void }) {
+const END_FRAME_MODELS = MODEL_OPTIONS.filter((o) => o.value !== 'lite')
+
+export function CreateVeoTab({ onCreated }: { onCreated: () => void }) {
   const notify = useNotify()
   const [image, setImage] = useState<File | null>(null)
   const [name, setName] = useState('')
@@ -62,7 +62,8 @@ export function CreateVeoTab({ onCreated }: { status: VeoStatus | null; onCreate
   // Mặc định (21/12): clip nối tiếp Veo 3.1 Lite (giữ khung đầu sát ảnh nối; Omni vẽ lại nên chỗ nối giật), clip
   // quay về ảnh gốc Omni 1.2 Flash, cứ 3 clip quay về, agent Antigravity bật, không sửa ảnh nối.
   const [model, setModel] = useState<VeoModel>('lite')
-  const [finalModel, setFinalModel] = useState<VeoModel | ''>('omni')
+  const [finalModel, setFinalModel] = useState<VeoModel>('omni')
+  const [smartSeams, setSmartSeams] = useState(true)
   const [seamAgent, setSeamAgent] = useState(true)
   const [liteOnly, setLiteOnly] = useState(true)  // toàn bộ Lite: không dùng Omni cho clip quay về
   const [agentCuts, setAgentCuts] = useState(true)  // thử nghiệm: agy quyết định hết chỗ cắt
@@ -112,7 +113,7 @@ export function CreateVeoTab({ onCreated }: { status: VeoStatus | null; onCreate
   }, [target, pooled, looped])
   // Clip cuối mỗi chu kỳ (trừ clip cuối video) quay về ảnh gốc bằng Omni.
   const allLite = liteOnly && model === 'lite'
-  const closeModel: VeoModel = allLite ? 'lite' : !finalModel || finalModel === 'lite' ? 'omni' : finalModel
+  const closeModel: VeoModel = allLite ? 'lite' : finalModel
   const credits = useMemo(() => {
     if (multi) {  // mỗi lượt 2 video cùng model, không có clip quay về
       const a = CREDITS_X1[looped && model === 'lite' ? 'omni' : model]
@@ -151,16 +152,19 @@ export function CreateVeoTab({ onCreated }: { status: VeoStatus | null; onCreate
       if (templateId !== null) form.append('template_id', String(templateId))
       form.append('aspect', aspect)
       form.append('model', looped && model === 'lite' ? 'omni' : model)
-      form.append('final_model', closeModel)  // cả khi tắt chu kỳ: mặt trôi xa thì cũng quay về ảnh gốc
-      form.append('reset_every', String(resetEvery))
       form.append('mode', mode)
-      if (multi) form.append('outputs', String(POOL_OUTPUTS))
+      if (multi) {
+        form.append('outputs', String(POOL_OUTPUTS))
+      } else {
+        if (!allLite) form.append('final_model', finalModel)
+        form.append('reset_every', String(resetEvery))
+        form.append('regen_frames', String(regenFrames))
+        form.append('lite_only', String(allLite))
+        if (seamAgent) form.append('agent_cuts', String(agentCuts))
+      }
       form.append('clean_logo', String(cleanLogo))
-      if (!multi) form.append('regen_frames', String(regenFrames))
+      form.append('smart_seams', String(smartSeams))
       form.append('seam_agent', String(seamAgent))
-      form.append('lite_only', String(!multi && allLite))
-      form.append('agent_cuts', String(!multi && seamAgent && agentCuts))
-      if (multi) form.append('regen_frames', 'false')
       const job = await createVeoJob(form)
       notify.success(`Đã thêm job “${job.name}”: cần ${job.clips_needed} clip Veo.`)
       setImage(null)
@@ -184,18 +188,15 @@ export function CreateVeoTab({ onCreated }: { status: VeoStatus | null; onCreate
               { label: 'Ghép đoạn từ ảnh gốc: nối các đoạn có tư thế giống nhau, không theo thứ tự', value: 'pool' }]} />
           <p className="text-xs text-slate-500">
             {looped
-              ? `Mỗi clip là Omni 1.2 Flash "Khung hình" với Bắt đầu = Kết thúc = ảnh gốc (mỗi lượt ${POOL_OUTPUTS} video), nên mọi chỗ nối đều là ảnh gốc nối ảnh gốc: không biến hình, mặt không trôi qua các clip, độ nét đều. Clip nào không về đúng ảnh gốc (lệch quá 0,10) hoặc bị méo/đổi mặt giữa chừng${seamAgent ? ' (agy duyệt)' : ''} thì bị loại và tạo bù. Người mẫu về tư thế ảnh gốc mỗi 8 giây; động tác mỗi clip khác nhau.`
+              ? `Mỗi clip là Omni 1.2 Flash "Khung hình" với Bắt đầu = Kết thúc = ảnh gốc (mỗi lượt ${POOL_OUTPUTS} video), giúp giảm lệch tư thế và khuôn mặt giữa các clip. Clip nào không về đúng ảnh gốc (lệch quá 0,10) hoặc bị méo/đổi mặt giữa chừng${seamAgent ? ' (agy duyệt)' : ''} thì bị loại và tạo bù. Người mẫu về tư thế ảnh gốc mỗi 8 giây; động tác mỗi clip khác nhau.`
               : pooled
               ? `Mọi clip đều bắt đầu từ ảnh gốc (mỗi lượt ${POOL_OUTPUTS} video), prompt dặn cứ 2–3 giây về lại tư thế ban đầu. Máy tìm chỗ hai clip có tư thế và hướng chuyển động giống nhau để nhảy sang, ghép thành video đủ thời lượng không theo thứ tự tạo; thiếu thì dùng lại đoạn đẹp ở chỗ nối êm. Chỗ nhảy còn lệch được nội suy vài khung.${seamAgent ? ' Agy duyệt mỗi clip, bỏ phần sau chỗ méo hay đổi mặt.' : ''}`
-              : resetEvery
-              ? `Mỗi clip bắt đầu từ khung cuối clip trước. Cứ ${resetEvery} clip thì clip thứ ${resetEvery} dùng Omni kết thúc đúng ảnh gốc (sớm hơn nếu ảnh nối hỏng mặt), rồi clip sau bắt đầu lại từ ảnh gốc; clip Omni không về gần ảnh gốc bị loại và tạo lại.`
-              : 'Mỗi clip bắt đầu từ khung cuối clip trước, nối tiếp suốt video. Khi mặt ở ảnh nối trôi xa mặt gốc (hoặc ảnh nối hỏng mặt), clip đó dùng Omni quay về đúng ảnh gốc rồi nối tiếp lại từ ảnh gốc.'}
-            {' Nên dùng Veo 3.1 Lite cho clip nối tiếp: Lite giữ khung đầu sát ảnh nối nên chỗ nối liền; Omni vẽ lại khung đầu nên chỗ nối giật.'}
+              : 'Mỗi clip bắt đầu từ khung cuối đã chọn của clip trước. Khi khuôn mặt bị lệch, hệ thống có thể quay về ảnh gốc sớm hơn chu kỳ đã chọn.'}
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <SelectField label="Model tạo clip" value={looped && model === 'lite' ? 'omni' : model}
               onChange={(v) => setModel(v as VeoModel)}
-              options={looped ? MODEL_OPTIONS.filter((o) => o.value !== 'lite') : MODEL_OPTIONS} />
+              options={looped ? END_FRAME_MODELS : MODEL_OPTIONS} />
             {!multi && <SelectField label="Quay về ảnh gốc" value={String(resetEvery)}
               onChange={(v) => setResetEvery(Number(v))}
               options={[{ label: 'Cứ 2 clip (1 nối tiếp + 1 quay về)', value: '2' },
@@ -205,23 +206,19 @@ export function CreateVeoTab({ onCreated }: { status: VeoStatus | null; onCreate
             {!multi && resetEvery > 0 && !allLite && (
               <SelectField label="Model clip quay về ảnh gốc"
                 value={finalModel}
-                onChange={(v) => setFinalModel(v as VeoModel | '')}
-                options={[{ label: 'Giống model tạo clip', value: '' }, ...MODEL_OPTIONS]} />
+                onChange={(v) => setFinalModel(v as VeoModel)}
+                options={END_FRAME_MODELS} />
             )}
           </div>
           {!multi && model === 'lite' && (
             <Checkbox label="Toàn bộ Lite (không dùng Omni): hết chu kỳ hoặc mặt trôi thì cắt clip ở khung gần ảnh gốc nhất và bắt đầu clip mới từ ảnh gốc; clip bị cắt trước chỗ mặt khác ảnh gốc"
               checked={liteOnly} onChange={setLiteOnly} />
           )}
-          {!multi && resetEvery > 0 && !allLite && closeModel !== (finalModel || model) && (
-            <p className="text-xs text-slate-500">
-              Veo 3.1 Lite bỏ qua khung “Kết thúc” nên clip quay về ảnh gốc sẽ dùng Omni 1.2 Flash.
-            </p>
-          )}
-          <Checkbox label="Agent Antigravity (agy): chọn ảnh nối, đọc động tác cuối clip để viết tiếp prompt, chọn cách cắt ở chỗ nối (mỗi clip thêm 1 lượt hỏi agy, dùng chung hạn mức với tài khoản)"
+          <Checkbox label="Dựng thử mối nối và kiểm tra lại sau khi xuất (CPU)" checked={smartSeams} onChange={setSmartSeams} />
+          <Checkbox label="Dùng AGY duyệt clip và chọn cách nối khi có nhiều phương án. Có dùng hạn mức AGY."
             checked={seamAgent} onChange={setSeamAgent} />
           {!multi && seamAgent && (
-            <Checkbox label="Thử nghiệm: agy quyết định hết — chỗ cắt mỗi clip, clip đạt hay tạo lại, khi nào bắt đầu lại từ ảnh gốc; máy không chấm điểm (mặt, chỗ nối, đoạn khựng), chỉ xử lý hình. Agy không trả lời thì chấm trên máy như cũ"
+            <Checkbox label="Cho AGY chọn điểm cắt từng clip và khi nào quay về ảnh gốc. Nếu bật dựng thử, CPU vẫn kiểm tra mối nối."
               checked={agentCuts} onChange={setAgentCuts} />
           )}
           {!multi && <Checkbox label="Sửa ảnh nối bằng Nano Banana trước mỗi clip: giữ tư thế, đưa mặt và màu về ảnh gốc (0 credit, thêm ~1 phút/clip; mặt đổi ở chỗ nối có thể nhìn như biến hình)"

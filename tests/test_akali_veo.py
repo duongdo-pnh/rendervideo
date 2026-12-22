@@ -113,9 +113,8 @@ class IdentifyVeoImageTests(_TempDb):
 class VeoOptionsTests(unittest.TestCase):
     def test_defaults_are_the_render_machine_way(self):
         opts = ab._veo_options({"engine": "veo", "target_seconds": 90})
-        self.assertEqual({k: opts[k] for k in ("mode", "reset_every", "model", "final_model", "interpolate")},
-                         {"mode": "continuation", "reset_every": 3, "model": "lite", "final_model": "omni",
-                          "interpolate": False})
+        self.assertEqual({k: opts[k] for k in ("mode", "reset_every", "model", "final_model")},
+                         {"mode": "continuation", "reset_every": 3, "model": "lite", "final_model": "omni"})
         self.assertTrue(opts["seam_agent"])
         self.assertTrue(opts["lite_only"])  # mặc định toàn Lite: final_model không dùng
         self.assertFalse(ab._veo_options({"target_seconds": 90, "lite_only": "false"})["lite_only"])
@@ -128,7 +127,8 @@ class VeoOptionsTests(unittest.TestCase):
                                 "aspect": "16:9", "reset_every": "0", "interpolate": "false"})
         self.assertEqual(opts["options"]["gioi_tinh"], "nam")
         self.assertTrue(opts["options"]["cam_san_pham"])
-        self.assertEqual((opts["aspect"], opts["reset_every"], opts["interpolate"]), ("16:9", 0, False))
+        self.assertEqual((opts["aspect"], opts["reset_every"]), ("16:9", 0))
+        self.assertNotIn("interpolate", opts)
         self.assertFalse(ab._veo_options({"target_seconds": 60, "cam_san_pham": "false"})["options"]["cam_san_pham"])
 
     def test_missing_or_bad_values_are_not_retryable(self):

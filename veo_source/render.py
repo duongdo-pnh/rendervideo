@@ -203,7 +203,7 @@ class _SeamMotion:
                 samples.append((_p98(j - va) + _p98(vb - j)) / 2)
                 speeds.append(_p98(va))
         floor = 0.25 * float(np.median(speeds)) if speeds else 0.05
-        self.typical = max(floor, float(np.median(samples))) if samples else None
+        self.typical = max(.05, floor, float(np.median(samples))) if samples else None
 
     def _image(self, key):
         if key not in self.images:
@@ -743,6 +743,8 @@ def even_pace(path, check_cancel=lambda: None, progress=lambda done, total: None
              "stalls": [[round(a / rate, 2), round(b / rate, 2)] for a, b in runs],
              "frames": m, "duration": round(m / rate, 3), "duplicates_avoided": 0,
              "stretched": round(stretched, 4)}
+    # pos[k] là vị trí khung nguồn của khung ra k. Đổi mốc sau cả cắt, dàn nhịp và giãn.
+    stats["seams_at"] = [int(np.argmin(np.abs(pos-x))) for x in seams]
     # Luôn xuất lại (kể cả không đổi nhịp): đầu vào là bản trung gian 4:4:4 của render(intermediate=True).
     n = m  # số khung ra
     interp = Interpolator(w, h)

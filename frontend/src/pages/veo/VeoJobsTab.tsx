@@ -1,5 +1,5 @@
 import { Checkbox } from '../../components/form/Checkbox'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { AlertTriangle, Ban, CheckCircle2, ChevronDown, ChevronRight, Cloud, CloudOff, CloudUpload, Download, Film, Image as ImageIcon, Layers, Loader2, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Card } from '../../components/Card'
 import { Badge } from '../../components/Badge'
@@ -76,6 +76,21 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
   const [use, setUse] = useState<Set<string>>(() => new Set(job.clips.filter((c) => c.use).map((c) => c.file)))
   const chain = job.settings.mode === 'continuation'
   const original = job.settings.mode === 'original'
+  const canReview = chain || job.settings.mode === 'loop' || job.settings.mode === 'pool'
+  const [review, setReview] = useState(canReview && job.settings.smart_seams !== false)
+  const [agy, setAgy] = useState(job.settings.seam_agent !== false)
+  const player = useRef<HTMLVideoElement>(null)
+  const loopAt = useRef<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
+  const watch = (seconds: number | null) => {
+    const video = player.current
+    if (!video) return
+    loopAt.current = seconds
+    setSelected(seconds)
+    video.playbackRate = seconds === null ? 1 : 0.5
+    if (seconds !== null) video.currentTime = Math.max(0, seconds - 1)
+    void video.play().catch(() => undefined)
+  }
   const [cleanLogo, setCleanLogo] = useState(!!job.settings.clean_logo)
   const [target, setTarget] = useState(job.target_seconds)
   const [showPrompt, setShowPrompt] = useState(false)
@@ -106,6 +121,7 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
       return n
     })
   const selectionChanged =
+    review !== !!job.settings.smart_seams || agy !== (job.settings.seam_agent !== false) ||
     !!job.settings.interpolate || cleanLogo !== !!job.settings.clean_logo ||  // job cũ 30 FPS: ghép lại ra 24 FPS
     job.clips.some((c) => c.use !== use.has(c.file)) || Math.abs(target - job.target_seconds) > 0.01
 
@@ -171,14 +187,17 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
         </div>
         {job.output_url && (
           <div className="w-full shrink-0 space-y-2 sm:w-48">
-            <video src={`${job.output_url}?v=${encodeURIComponent(job.updated_at)}`} controls preload="metadata" className="max-h-72 w-full rounded-lg bg-black" />
+            <video ref={player} onTimeUpdate={(e) => {
+              const at = loopAt.current
+              if (at !== null && e.currentTarget.currentTime >= at + 1) e.currentTarget.currentTime = Math.max(0, at - 1)
+            }} src={`${job.output_url}?v=${encodeURIComponent(job.updated_at)}`} controls preload="metadata" className="max-h-72 w-full rounded-lg bg-black" />
             <p className="text-xs text-slate-500">
               Source {job.output_info?.duration?.toFixed(1)}s · {job.output_info?.width}×{job.output_info?.height}
             </p>
             {job.output_info?.check && (
               job.output_info.check.ok ? (
                 <p className="flex items-center gap-1 text-xs text-emerald-600" title={`Bước nhảy lớn nhất ${job.output_info.check.jump} ở giây ${job.output_info.check.jump_at}`}>
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Đã kiểm: không có chỗ nhảy hình
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Kiểm tra tự động chưa phát hiện nhảy hình
                 </p>
               ) : (
                 <p className="flex items-start gap-1 text-xs text-amber-600">
@@ -210,6 +229,25 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
           </div>
         )}
       </div>
+
+      {job.output_url && job.output_info?.seams?.some(s => s.seconds != null) && (
+        <div className="space-y-2 border-t border-slate-200 p-4 text-xs dark:border-slate-800">
+          <strong>Xem mối nối · lặp 2 giây ở tốc độ 0,5×</strong>
+          {selected !== null && <button type="button" className="ml-3 text-brand-600 underline" onClick={() => watch(null)}>Phát bình thường</button>}
+          <div className="flex flex-wrap gap-2">
+            {job.output_info.seams.map((s, i) => s.seconds == null ? null : (
+              <button type="button" key={i} title={s.reason || s.warning} onClick={() => watch(s.seconds ?? null)}
+                className={`rounded-md border px-3 py-2 ${s.warning ? 'border-amber-500 text-amber-600' : 'border-slate-300'} ${selected === s.seconds ? 'ring-2 ring-brand-500' : ''}`}>
+                {s.seconds.toFixed(2)}s · {s.by === 'agent' ? 'AGY' : s.by === 'rejected' ? 'AGY loại' : 'CPU'}
+                {s.option ? ` · ${s.option}/${s.options}` : ''}{s.warning && ' · Cần xem'}
+              </button>
+            ))}
+          </div>
+          {job.output_info.seams.filter(s => s.seconds === selected).map(s => (
+            <p key={s.clip}>{s.previous} → {s.clip} · {s.bridge} khung chèn. {s.warning} {s.reason}</p>
+          ))}
+        </div>
+      )}
 
       {job.clips.length > 0 && (
         <div className="border-t border-slate-200 p-4 dark:border-slate-800">
@@ -257,16 +295,20 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
           </div>
           {stopped && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
+              {canReview && <>
+                <Checkbox label="Dựng thử mối nối" checked={review} onChange={setReview} />
+                <Checkbox label="AGY chọn cách nối" checked={agy} onChange={setAgy} />
+              </>}
               <Checkbox label="Xử lý logo trên nền xanh" checked={cleanLogo} onChange={setCleanLogo} />
               <span className="text-xs text-slate-500">Thời lượng</span>
               <input type="number" min={10} max={600} value={target} onChange={(e) => setTarget(Number(e.target.value) || 0)}
                 className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-900" />
               <span className="text-xs text-slate-500">giây</span>
-              <Button disabled={!use.size || (!selectionChanged && job.status === 'done')} loading={busy === 'assemble'}
-                onClick={() => act('assemble', () => reassembleVeoJob(job.id, { use: [...use], target_seconds: target, clean_logo: cleanLogo }), 'Đang ghép lại source.')}>
+              <Button disabled={!use.size || (!review && !selectionChanged && job.status === 'done')} loading={busy === 'assemble'}
+                onClick={() => act('assemble', () => reassembleVeoJob(job.id, { use: [...use], target_seconds: target, clean_logo: cleanLogo, smart_seams: review, seam_agent: agy }), 'Đang ghép lại source.')}>
                 <Layers className="h-3.5 w-3.5" /> Ghép lại với {use.size} clip
               </Button>
-              {use.size > 0 && job.clips.filter((c) => use.has(c.file)).reduce((sum, c) => sum + (job.settings.mode === 'pool' ? (c.qa?.keep_frames ?? 192) / 24 : job.settings.mode === 'loop' ? ((c.qa?.keep_frames ?? 192) + 4) / 24 : original ? ((c.qa?.keep_frames ?? 168) + 12) / 24 : chain ? ((c.qa?.keep_frames ?? 192) - 1) / 24 : 2 * (c.qa?.turn ?? job.settings.keep_seconds)), chain ? 1/24 : 0) < target && (
+              {use.size > 0 && job.clips.filter((c) => use.has(c.file)).reduce((sum, c) => sum + (job.settings.mode === 'pool' ? (c.qa?.keep_frames ?? 192) / 24 : job.settings.mode === 'loop' ? ((c.qa?.keep_frames ?? 192) + 4) / 24 : original ? ((c.qa?.keep_frames ?? 168) + 12) / 24 : chain ? ((c.qa?.keep_frames ?? 192) - 1) / 24 : 2 * (c.qa?.turn ?? job.settings.keep_seconds ?? 7 + 19 / 30)), chain ? 1/24 : 0) < target && (
                 <span className="text-xs text-amber-600">{chain ? 'Chưa đủ thời lượng. Dùng Tạo thêm để nối dài.' : 'Ít clip, sẽ dùng lặp lại cho đủ thời lượng.'}</span>
               )}
             </div>

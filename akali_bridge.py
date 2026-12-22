@@ -1249,12 +1249,7 @@ def _identify_veo_image(folder):
 
 
 def _veo_options(params):
-    """params akali (§4.1) -> kwargs của veo_source.jobs.create. Mặc định = cách đang dùng ở máy render: nối tiếp
-    bằng khung cuối, clip nối tiếp Veo 3.1 Lite (giữ khung đầu sát ảnh nối: lệch 1,5-1,9; Omni vẽ lại, lệch 2,9-4,1 —
-    job 41 chỗ nối giật gấp 4 lần chuyển động thường), cứ 3 clip thì clip thứ 3 quay về ảnh gốc bằng Omni 1.2 Flash
-    (khung "Kết thúc"; sớm hơn nếu ảnh nối hỏng mặt), agent Antigravity chọn ảnh nối / tả động tác / chọn cách cắt
-    chỗ nối, không sửa ảnh nối bằng Nano Banana (mặt đổi ở chỗ nối nhìn như biến hình, job 38), xuất 24 FPS. Giá trị
-    sai: BridgeFailure(retryable=False) — máy khác cũng sai y hệt."""
+    """Chuyển params Akali thành tham số tạo job Veo. Mặc định nối tiếp toàn Lite, bật AGY."""
     def number(key, default, kind=float):
         value = params.get(key)
         if value in (None, ""):
@@ -1278,7 +1273,6 @@ def _veo_options(params):
         "final_model": params.get("final_model") or "omni",
         "mode": params.get("mode") if params.get("mode") in ("pool", "loop") else "continuation",
         "reset_every": number("reset_every", 3, int),  # 2 clip nối tiếp + 1 clip quay về ảnh gốc
-        "interpolate": False,  # xuất 24 FPS như Veo; bỏ qua params.interpolate
         "clean_logo": _flag(params, "clean_logo", False),
         "regen_frames": _flag(params, "regen_frames", False),
         "seam_agent": _flag(params, "seam_agent", True),

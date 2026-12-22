@@ -2,18 +2,8 @@
 
 Khởi động:  ./venv/bin/python -u veo_worker.py   (backend/workers.py tự bật cùng các worker khác)
 
-Chế độ nối tiếp tạo từng clip trong dự án Flow riêng, dùng khung cuối đã chọn và prompt
-từ MediaPipe. Hai chế độ đều hỗ trợ nội suy và xử lý nền xanh trên CPU.
-
-Chế độ xuôi + ngược:
-  1. Mở một dự án mới trên Flow; cài đặt: Video, Khung hình, tỉ lệ khung, model Veo, 720p, số video mỗi lượt.
-  2. Lặp: gắn ảnh làm khung đầu, gửi prompt, chờ video, tải về uploads/veo/<id>/clips/ — tới khi đủ clip.
-     Veo từ chối vì chính sách: thêm câu khẳng định mục đích quảng cáo (tăng dần) rồi gửi lại.
-     Mỗi clip tải về được tự kiểm (veo_source/quality.py): khung đầu lệch ảnh gốc, nhảy hình / cắt cảnh,
-     đứng hình -> bỏ chọn, không tính vào số clip cần, tạo bù.
-     Lúc kiểm cũng chọn điểm quay đầu cho từng clip (khoảnh khắc chậm nhất từ giây 6) -> đảo chiều không giật.
-     Tạo tới khi đủ số clip VÀ đủ thời lượng (clip quay đầu sớm thì ngắn hơn, có thể cần thêm clip).
-  3. Ghép xuôi + đảo ngược các clip đạt thành source (veo_source/assemble.py), rồi kiểm lại cả source.
+Job mới dùng continuation (nối tiếp), loop (về ảnh gốc) hoặc pool (ghép đoạn).
+Worker vẫn hỗ trợ chạy tiếp và ghép lại job cũ dùng original, reverse hoặc hybrid.
 Clip đã tải được giữ lại: job bị ngắt giữa chừng (cập nhật app, mất điện) chạy tiếp phần còn thiếu.
 
 Cấu hình (env, đều có mặc định):
@@ -42,7 +32,7 @@ if _envbin and _envbin not in os.environ.get("PATH", "").split(os.pathsep):
 import app_updater
 import database as db_main
 from veo_source import assemble, flow, prompts, quality
-from veo_source import db, continuation, jobs, pool, render, seam_agent
+from veo_source import db, continuation, jobs, pool, render, seam_agent, seams as seam_review
 
 # Đẩy source lên Google Drive là tuỳ chọn (như job render): thiếu thư viện google-* thì worker vẫn chạy.
 try:
@@ -937,6 +927,29 @@ def assemble_job(job, clips):
         _check_cancel(job_id)
         db.update(job_id, message=f"Xuất video trên CPU · {done}/{total} khung")
 
+    smart = settings.get("smart_seams") and settings.get("mode") in ("continuation", "loop", "pool")
+    reports, planned_parts = [], []
+
+    def choose(parts):
+        if not smart or len(parts) < 2:
+            return parts
+        def scan(i, total):
+            db.update(job_id, message=f"CPU đang dựng thử mối nối {i}/{total}")
+
+        def ask(views):
+            if not seam_agent.available():
+                return {}
+            db.update(job_id, message=f"AGY đang so sánh {len(views)} mối nối")
+            return seam_agent.ask(job_dir(job_id) / "work" / "seams", views, log=_log)
+
+        target = round(assemble.source_seconds(job["target_seconds"]) * 24)
+        tuned, rows = seam_review.plan(parts, settings, target, lambda: _check_cancel(job_id),
+                                       ask if settings.get("seam_agent", True) else None,
+                                       scan, bool(job.get("options", {}).get("cam_san_pham")))
+        reports.extend(rows)
+        planned_parts.extend(tuned)
+        return tuned
+
     _fit_clips(job, clips, use)
     paths = [job_dir(job_id) / "clips" / c["file"] for c in use]
     if settings.get("mode") == "pool":
@@ -949,7 +962,7 @@ def assemble_job(job, clips):
         _log(f"job {job_id}: ghép đoạn: {len(report.get('segments') or [])} đoạn, nhảy lớn nhất "
              f"{report.get('worst_jump')} lần bước thường, dùng lại {report.get('reused_seconds')} s"
              + (f", bỏ clip trùng {report['duplicates']}" if report.get("duplicates") else ""))
-        info = render.render(parts, out, settings, encoding, intermediate=True)
+        info = render.render(choose(parts), out, settings, encoding, intermediate=True)
         info["pool"] = report
         db.update(job_id, message="Đang làm đều nhịp chuyển động")
         info["pace"] = pace = render.even_pace(out, lambda: _check_cancel(job_id), encoding,
@@ -963,8 +976,12 @@ def assemble_job(job, clips):
         parts = [(path, c["qa"]["keep_frames"], _ramps(path, c, job)[0], None,
                   _start_ramp(path, c, job, default=job["image_path"]))
                  for path, c in zip(paths, use)]
-        info = render.render(parts, out, settings, encoding,
-                             join_frames=LOOP_JOIN_FRAMES if settings.get("mode") == "loop" else JOIN_FRAMES)
+        join = LOOP_JOIN_FRAMES if settings.get("mode") == "loop" else JOIN_FRAMES
+        if smart:
+            parts = choose([(*p, join if i else 0, 0) for i, p in enumerate(parts)])
+            info = render.render(parts, out, settings, encoding)
+        else:
+            info = render.render(parts, out, settings, encoding, join_frames=join)
     elif chain:
         # Màu mỗi clip được kéo dần về ảnh gốc tới khung nối, khớp với ảnh nối đã chỉnh màu mà clip sau bắt đầu.
         # Chỉ kéo màu/vị trí một clip về ảnh gốc khi clip sau bắt đầu từ khung đã xử lý (job cũ: khung thô, kéo
@@ -977,33 +994,37 @@ def assemble_job(job, clips):
                   _start_ramp(path, c, job) if i else None,
                   _join_for(c) if i else 0)
                  for i, (path, c) in enumerate(zip(paths, use))]
-        # Rà chỗ nối: agent Antigravity (agy trên máy, đã đăng nhập) xem khung quanh từng chỗ nối và quyết định
-        # cắt bao nhiêu khung cuối/đầu, chèn bao nhiêu khung nội suy. Không có agy: chỗ nào giật hơn 2,5 lần
-        # chuyển động thường thì tự bỏ vài khung / chèn khung nội suy.
-        advisor = None
-        if _agent_cuts(settings):
-            db.update(job_id, message="Agent đã chọn chỗ cắt từng clip: ghép thẳng, không chấm chỗ nối")
-        elif settings.get("seam_agent", True) and seam_agent.available():
-            db.update(job_id, message=f"Agent Antigravity đang xem {len(parts) - 1} chỗ nối giữa clip")
-
-            def advisor(views):
-                _check_cancel(job_id)
-                return seam_agent.ask(job_dir(job_id) / "work" / "seams", views,
-                                      log=lambda msg: _log(f"job {job_id}: {msg}"))
+        if smart:
+            parts = choose(parts)
+            seams = reports
         else:
-            db.update(job_id, message="Đang rà các chỗ nối giữa clip")
-        parts, seams = ((parts, []) if _agent_cuts(settings) else
-                        render.tune_seams(parts, lambda: _check_cancel(job_id), advisor))
-        for x in seams:
-            agent = (f"agent chọn cách {x['option']}/{x['options']}: {x['reason']}" if x.get("by") == "agent" else
-                     f"{x['options']} cách đạt, agent không chọn" if x.get("options") else "")
-            if x.get("changed"):
-                _log(f"job {job_id}: chỗ nối vào {x['clip']}: bước {x['before']} -> {x['after']} lần chuyển động "
-                     f"thường, gia tốc {x['motion_before']} -> {x['motion_after']} lần thường (bỏ {x['cut_tail']} "
-                     f"khung cuối, {x['cut_head']} khung đầu, thêm {x['added_frames']} khung nội suy"
-                     f"{'; ' + agent if agent else ''})")
-            elif agent:
-                _log(f"job {job_id}: chỗ nối vào {x['clip']}: giữ nguyên ({agent})")
+            # Rà chỗ nối: agent Antigravity (agy trên máy, đã đăng nhập) xem khung quanh từng chỗ nối và quyết định
+            # cắt bao nhiêu khung cuối/đầu, chèn bao nhiêu khung nội suy. Không có agy: chỗ nào giật hơn 2,5 lần
+            # chuyển động thường thì tự bỏ vài khung / chèn khung nội suy.
+            advisor = None
+            if _agent_cuts(settings):
+                db.update(job_id, message="Agent đã chọn chỗ cắt từng clip: ghép thẳng, không chấm chỗ nối")
+            elif settings.get("seam_agent", True) and seam_agent.available():
+                db.update(job_id, message=f"Agent Antigravity đang xem {len(parts) - 1} chỗ nối giữa clip")
+
+                def advisor(views):
+                    _check_cancel(job_id)
+                    return seam_agent.ask(job_dir(job_id) / "work" / "seams", views,
+                                          log=lambda msg: _log(f"job {job_id}: {msg}"))
+            else:
+                db.update(job_id, message="Đang rà các chỗ nối giữa clip")
+            parts, seams = ((parts, []) if _agent_cuts(settings) else
+                            render.tune_seams(parts, lambda: _check_cancel(job_id), advisor))
+            for x in seams:
+                agent = (f"agent chọn cách {x['option']}/{x['options']}: {x['reason']}" if x.get("by") == "agent" else
+                         f"{x['options']} cách đạt, agent không chọn" if x.get("options") else "")
+                if x.get("changed"):
+                    _log(f"job {job_id}: chỗ nối vào {x['clip']}: bước {x['before']} -> {x['after']} lần chuyển động "
+                         f"thường, gia tốc {x['motion_before']} -> {x['motion_after']} lần thường (bỏ {x['cut_tail']} "
+                         f"khung cuối, {x['cut_head']} khung đầu, thêm {x['added_frames']} khung nội suy"
+                         f"{'; ' + agent if agent else ''})")
+                elif agent:
+                    _log(f"job {job_id}: chỗ nối vào {x['clip']}: giữ nguyên ({agent})")
         info = render.render(parts, out, settings, encoding, intermediate=True)  # even_pace xuất bản cuối
         info["seams"] = seams
         # Cắt bớt đoạn khựng (người gần đứng yên) rồi làm đều nhịp: bỏ nhịp nhích 8 khung của Veo và nhịp
@@ -1035,6 +1056,18 @@ def assemble_job(job, clips):
                 info.update({k: v for k, v in result.items() if k not in ("pairs", "clips_used")})
             finally:
                 raw.unlink(missing_ok=True)
+    if reports:
+        info["seams"] = reports
+        db.update(job_id, message="Đo lại mối nối trên video đã xuất")
+        seam_review.verify(out, info, lambda: _check_cancel(job_id))
+        if any(row.get("warning") and row.get("backup") for row in reports):
+            db.update(job_id, message="Thử lại mối nối chưa đạt với phương án dự phòng")
+            info = seam_review.retry_output(planned_parts, info, out, settings, lambda: _check_cancel(job_id),
+                                            encoding, round(assemble.source_seconds(job["target_seconds"])*24))
+            reports = info["seams"]
+        for row in reports:
+            _log(f"job {job_id} → {row['clip']}: {row['by']} · {row.get('seconds')}s · "
+                 f"{row.get('warning') or row.get('final')}")
     _check_cancel(job_id)
     note = f"Xong: source {info['duration']:.1f}s từ {info['clips_used']} clip"
     target = float(job["target_seconds"])
@@ -1068,6 +1101,11 @@ def assemble_job(job, clips):
     db.update(job_id, message="Đang kiểm tra source")
     try:
         info["check"] = quality.check_source(out)
+        warnings = [r for r in reports if r.get("warning")]
+        if warnings:
+            msg = f"{len(warnings)} mối nối cần xem lại"
+            old = info["check"].get("problem")
+            info["check"].update(ok=False, problem=f"{old} · {msg}" if old else msg)
         if not info["check"]["ok"]:
             note += f" · CẦN XEM LẠI: {info['check']['problem']}"
     except Exception as e:

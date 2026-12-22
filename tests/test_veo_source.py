@@ -1277,7 +1277,7 @@ class ApiTests(unittest.TestCase):
         r = self._create()
         self.assertEqual(r.status_code, 201, r.text)
         job = r.json()
-        self.assertEqual(job["clips_needed"], 12)  # nối tiếp (cách duy nhất): đủ 90 s, clip 191 khung
+        self.assertEqual(job["clips_needed"], 12)  # nối tiếp: đủ 90 s, clip 191 khung
         self.assertEqual(job["settings"]["mode"], "continuation")
         self.assertIn("Anh đang giới thiệu sản phẩm", job["prompt"])  # mẫu mặc định: bán hàng (Omni)
         self.assertEqual(job["status"], "pending")
@@ -1286,14 +1286,37 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(img.content, b"\x89PNG....")
         self.assertEqual(len(self.c.get("/api/veo/jobs").json()["jobs"]), 1)
 
+    def test_new_jobs_ignore_obsolete_assembly_options(self):
+        for mode, count in (("continuation", 12), ("loop", 12), ("pool", 15)):
+            with self.subTest(mode=mode):
+                response = self._create(mode=mode, keep_seconds="0", turn_min_seconds="1",
+                                        blend_frames="20", interpolate="true")
+                self.assertEqual(response.status_code, 201, response.text)
+                job = response.json()
+                self.assertEqual(job["clips_needed"], count)
+                self.assertFalse(job["settings"]["interpolate"])
+                self.assertTrue({"keep_seconds", "turn_min_seconds", "blend_frames"}.isdisjoint(job["settings"]))
+
     def test_continuation_settings(self):
         job = self._create(mode="continuation", outputs="4", interpolate="true", clean_logo="true").json()
         self.assertEqual(job["clips_needed"], 12)  # đủ 90 s (không lặp source), clip 191 khung
         self.assertEqual(job["settings"]["outputs"], 1)
         self.assertFalse(job["settings"]["interpolate"])  # đã bỏ nội suy 30 FPS: luôn 24 FPS
         self.assertTrue(job["settings"]["clean_logo"])
-        for mode in ("unknown", "original", "reverse", "hybrid"):  # job mới chỉ còn nối tiếp
+        for mode in ("unknown", "original", "reverse", "hybrid"):
             self.assertEqual(self._create(mode=mode).status_code, 422, mode)
+
+    def test_smart_seams_toggle_without_generating(self):
+        for mode in ("loop", "pool", "continuation"):
+            job = self._create(mode=mode).json()
+            self.assertTrue(job["settings"]["smart_seams"])
+            self.vdb.update(job["id"], status="done", clips=[{"file": "one.mp4", "use": True}])
+            response = self.c.post(f"/api/veo/jobs/{job['id']}/assemble",
+                                   json={"use": ["one.mp4"], "smart_seams": True, "seam_agent": False})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["status"], "reassemble")
+            self.assertTrue(response.json()["settings"]["smart_seams"])
+            self.assertFalse(response.json()["settings"]["seam_agent"])
 
     def test_loop_settings(self):
         job = self._create(mode="loop", outputs="2", model="lite").json()

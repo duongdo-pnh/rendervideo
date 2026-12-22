@@ -29,13 +29,11 @@ export interface VeoSettings {
   regen_frames?: boolean
   /** false = không hỏi agent Antigravity (ảnh nối, động tác, chỗ nối); thiếu = bật. */
   seam_agent?: boolean
+  smart_seams?: boolean
   lite_only?: boolean
   agent_cuts?: boolean
   outputs: number
-  keep_seconds: number
-  blend_frames: number
-  /** Điểm quay đầu tự chọn (lúc người mẫu chậm nhất) từ giây này tới keep_seconds; 0 = cắt cứng ở keep_seconds. */
-  turn_min_seconds?: number
+  keep_seconds?: number
 }
 
 export interface VeoBrowser {
@@ -96,7 +94,8 @@ export interface VeoJob {
   generations: number
   image_url: string
   output_url: string | null
-  output_info: { duration: number; clips_used: number; pairs: number; width: number; height: number; check?: VeoCheck } | null
+  output_info: { duration: number; clips_used: number; pairs: number; width: number; height: number; check?: VeoCheck
+    seams?: { clip: string; previous?: string; seconds?: number; warning?: string; reason?: string; by?: string; option?: number; options?: number; bridge?: number }[] } | null
   debug_url: string | null
   /** Đẩy source lên Google Drive (như job render): link khi xong, pending khi đang chờ/thử lại. */
   drive_link: string | null
@@ -140,7 +139,7 @@ export const retryVeoJob = (id: number) => api.post<VeoJob>(`/api/veo/jobs/${id}
 export const moreVeoClips = (id: number, count: number) => api.post<VeoJob>(`/api/veo/jobs/${id}/more`, { count })
 export const reassembleVeoJob = (
   id: number,
-  body: { use: string[]; interpolate?: boolean; clean_logo?: boolean; target_seconds?: number; keep_seconds?: number; blend_frames?: number; turn_min_seconds?: number },
+  body: { use: string[]; smart_seams?: boolean; seam_agent?: boolean; clean_logo?: boolean; target_seconds?: number },
 ) => api.post<VeoJob>(`/api/veo/jobs/${id}/assemble`, body)
 export const pushVeoToDrive = (id: number) => api.post<VeoJob>(`/api/veo/jobs/${id}/drive`)
 export const deleteVeoJob = (id: number) => api.del<{ ok: boolean }>(`/api/veo/jobs/${id}`)
