@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from musetalk_streaming.models import StreamConfig
-from musetalk_streaming.output import FileStreamOutput, mask_push_url
-from musetalk_streaming.session import SentenceRequest, StreamSession, half_frame_threshold
+from musetalk_engine.streaming.models import StreamConfig
+from musetalk_engine.streaming.output import FileStreamOutput, mask_push_url
+from musetalk_engine.streaming.session import SentenceRequest, StreamSession, half_frame_threshold
 
 
 class StreamingTests(unittest.TestCase):

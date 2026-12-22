@@ -29,13 +29,13 @@ import requests
 from dotenv import load_dotenv
 
 import app_updater
-import dashboard_reporter
-import database as db
-import excel_import as xi
-import google_drive_upload as gdrive
-import gpu_info
-import tts_db
-from env_path import resolve_env_path
+from core import dashboard_reporter
+from core import database as db
+from tts import excel_import as xi
+from core import google_drive_upload as gdrive
+from core import gpu_info
+from tts import db as tts_db
+from core.env_path import resolve_env_path
 
 ROOT = Path(__file__).parent
 ENV_PATH = resolve_env_path(ROOT / ".env")
@@ -234,15 +234,15 @@ def _claim_engines():
     except Exception as e:
         _log(f"không kiểm tra được latentsync, bỏ khỏi engines: {e}")
     try:
-        import wan2_adapter
-        import wan2_setup
+        from wan2 import adapter as wan2_adapter
+        from wan2 import installer as wan2_setup
 
         if wan2_adapter.unavailable_reason()[0] is None and not wan2_setup.running():
             engines.append(WAN2_ENGINE)
     except Exception as e:
         _log(f"không kiểm tra được wan2, bỏ khỏi engines: {e}")
     try:
-        import tbdub_adapter
+        from tbdub_engine import adapter as tbdub_adapter
 
         if tbdub_adapter.unavailable_reason()[0] is None:  # đã cài TBDub và GPU >= 20 GB hoặc card có cấu hình low-VRAM riêng (RTX 3080, 3080 Ti)
             engines.append(TBDUB_ENGINE)
@@ -810,7 +810,7 @@ def _finish_wan2(akali_job_id, claim_token, batch_id, folder_name):
         failure = (f"render job #{render_job_id} không còn trên máy render", True)
     elif outcome == db.STATUS_FAILED:
         error = row.get("error") or "render lỗi"
-        # render_job.py in "[render_job] REJECTED: ..." khi đầu vào hỏng (không thấy người, file
+        # core/render_job.py in "[render_job] REJECTED: ..." khi đầu vào hỏng (không thấy người, file
         # hỏng): máy khác cũng hỏng y hệt. Lỗi khác (GPU, server chết) thì để máy khác thử.
         failure = (error, "REJECTED:" not in error)
     elif outcome == "drive_quota":

@@ -47,10 +47,10 @@ Chạy tuần tự ở thư mục gốc `rendervideo`. Cột cuối là việc p
 ### 2.1 Các hàm bridge sẽ gọi
 
 ```bash
-grep -n "def process_excel\|def submit_jobs\|def export_results" excel_import.py
-grep -n "def status_counts\|def results_for_batch\|def save_batch\|def get_batch_excel" tts_db.py
-grep -n "def add_job\|def worker_busy\|^MODELS" database.py
-grep -n "def ensure_folder\|def default_folder_id\|def upload_file\|def drive_enabled" google_drive_upload.py
+grep -n "def process_excel\|def submit_jobs\|def export_results" tts/excel_import.py
+grep -n "def status_counts\|def results_for_batch\|def save_batch\|def get_batch_excel" tts/db.py
+grep -n "def add_job\|def worker_busy\|^MODELS" core/database.py
+grep -n "def ensure_folder\|def default_folder_id\|def upload_file\|def drive_enabled" core/google_drive_upload.py
 ```
 
 Kỳ vọng — chữ ký phải khớp, đặc biệt là tham số:
@@ -92,7 +92,7 @@ sửa lại mục 5 bước 8 cho khớp — bridge phải dựng link đúng th
 
 ```bash
 grep -rn "INSERT INTO jobs" --include="*.py" .
-grep -n 'def add_job' -A 10 database.py
+grep -n 'def add_job' -A 10 core/database.py
 ```
 
 Trên bản đối chiếu (đã đổi so với bản `feat/update-3080ti` cũ):
@@ -137,7 +137,7 @@ Thiếu weight thì bridge chạy đúng nhưng render luôn hỏng.
 ### 2.5 Tham số của render_job
 
 ```bash
-python3 render_job.py --help
+python3 core/render_job.py --help
 ```
 
 Kỳ vọng có: `--guidance --steps --seed --enhance_mouth --enhance_region
@@ -279,7 +279,7 @@ for r in rows:
     r["tts_voice"]    = params["voice_id"]
 ```
 
-`submit_jobs` đọc hai khoá này từ dict nên **không cần sửa `excel_import.py`**.
+`submit_jobs` đọc hai khoá này từ dict nên **không cần sửa `tts/excel_import.py`**.
 
 ### Bước 9 — ánh xạ cấu hình
 
@@ -317,7 +317,7 @@ nên phải gọi `ensure_folder` riêng.
 
 ## 6. Bảng trạng thái của bridge
 
-Tạo trong chính file SQLite mà `database.py` / `tts_db.py` đang dùng:
+Tạo trong chính file SQLite mà `core/database.py` / `tts/db.py` đang dùng:
 
 ```sql
 CREATE TABLE IF NOT EXISTS akali_batches (
@@ -350,12 +350,12 @@ khác — LatentSync đi thẳng qua `render_config` là vào được hàng ch�
 cho đường đi cụ thể qua `submit_jobs` → `tts_jobs.render_config` → `tts_worker`).
 
 `queue_worker` đã có nhánh `else` gọi `trim_video_to_audio`, truyền `--engine`
-xuống `render_job.py`, và `config_path`/`checkpoint_path` (từ `MODELS` trong
-`database.py`) vốn đã trỏ checkpoint LatentSync theo `model_res`.
+xuống `core/render_job.py`, và `config_path`/`checkpoint_path` (từ `MODELS` trong
+`core/database.py`) vốn đã trỏ checkpoint LatentSync theo `model_res`.
 
 **Trước khi bridge gửi `engine=latentsync` xuống thật**: vẫn phải kiểm tra
 `checkpoints/latentsync_unet.pt` (hoặc `checkpoints/v1.5/...` tuỳ `model_res`)
-có trên máy render không (mục 2.4), và chạy tay một lần `render_job.py --engine
+có trên máy render không (mục 2.4), và chạy tay một lần `core/render_job.py --engine
 latentsync` với video + audio thật — thiếu weight thì job vào hàng chờ bình
 thường nhưng **render hỏng ở bước gọi model**, không phải hỏng ở tầng hàng chờ.
 

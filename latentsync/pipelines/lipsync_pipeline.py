@@ -47,7 +47,7 @@ from ..whisper.audio2feature import Audio2Feature
 import tqdm
 import soundfile as sf
 
-from gpu_info import LOW_VRAM_THRESHOLD_GIB
+from core.gpu_info import LOW_VRAM_THRESHOLD_GIB
 
 
 def apply_low_vram_mode(pipeline) -> bool:

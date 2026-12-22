@@ -1,7 +1,7 @@
 """Pydantic response/request models for the render-queue API.
 
-Field names mirror database.py's `jobs` table columns 1:1 so JobOut is a
-near-direct serialization of a DB row — see database.py's init_db() for the
+Field names mirror core/database.py's `jobs` table columns 1:1 so JobOut is a
+near-direct serialization of a DB row — see core/database.py's init_db() for the
 authoritative schema.
 """
 import json
@@ -319,7 +319,7 @@ class TtsConfigSaveRequest(BaseModel):
 
 
 class TtsConfigSchema(BaseModel):
-    common_fields: list[list]   # [(key, label, is_secret), ...] as-is from tts_config.py
+    common_fields: list[list]   # [(key, label, is_secret), ...] as-is from tts/config.py
     provider_fields: dict[str, list[list]]
     provider_labels: dict[str, str]
     curated_voices: dict[str, list[VoiceChoice]] = {}

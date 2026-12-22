@@ -1,5 +1,5 @@
 """Google Drive browse + re-auth endpoints — new UI capability, no Gradio
-equivalent existed (google_drive_upload.py was CLI-only: --auth/--check).
+equivalent existed (core/google_drive_upload.py was CLI-only: --auth/--check).
 
 Re-auth runs google_drive_upload.run_oauth_flow() in a background thread
 (it's a blocking call — opens a browser, waits on a local HTTP server for the
@@ -10,7 +10,7 @@ import threading
 
 from fastapi import APIRouter, HTTPException, Query
 
-import google_drive_upload as gdrive
+from core import google_drive_upload as gdrive
 
 from .models import DriveConfigRequest, DriveFile, DriveFilesResponse, DriveReauthStatus, DriveStatus
 

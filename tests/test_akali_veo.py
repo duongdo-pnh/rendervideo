@@ -8,8 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import akali_bridge as ab
-import database as db
-import tts_db
+from core import database as db
+from tts import db as tts_db
 from veo_source import db as vdb
 from veo_source import flow
 
@@ -58,8 +58,8 @@ class VeoAvailabilityTests(_TempDb):
     def test_ready_machine_declares_veo(self):
         self.assertIsNone(ab._veo_unavailable())
         with patch.object(ab.gpu_info, "latentsync_blocked", return_value=True), \
-                patch("wan2_adapter.unavailable_reason", return_value=("x", [])), \
-                patch("tbdub_adapter.unavailable_reason", return_value=("x", [])):
+                patch("wan2.adapter.unavailable_reason", return_value=("x", [])), \
+                patch("tbdub_engine.adapter.unavailable_reason", return_value=("x", [])):
             self.assertEqual(ab._claim_engines(), ["musetalk", "veo"])
 
     def test_off_until_the_operator_turns_it_on_in_the_app(self):

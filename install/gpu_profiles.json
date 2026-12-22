@@ -38,7 +38,7 @@
   },
 
   "sm_120": {
-    "_label": "Blackwell (e.g. RTX 5090) -- main venv pin per render_job.py's 2026-07-23 comment; NO known-good musetalk pin",
+    "_label": "Blackwell (e.g. RTX 5090) -- main venv pin per core/render_job.py's 2026-07-23 comment; NO known-good musetalk pin",
     "_validated": false,
     "main": {
       "torch": "2.7.1",

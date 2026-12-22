@@ -4,7 +4,7 @@ Loop: GPU health check -> 6-hourly SQLite backup -> claim oldest queued job ->
 normalize video (NVENC) + audio (16kHz mono) -> render in an isolated subprocess ->
 copy result to downloads/ on success, else retry up to MAX_RETRIES then fail.
 
-The render runs as a subprocess (render_job.py) so a crash there never kills this loop.
+The render runs as a subprocess (core/render_job.py) so a crash there never kills this loop.
 Run with:  conda activate latentsync && python queue_worker.py
 """
 import fcntl
@@ -28,15 +28,15 @@ if _envbin and _envbin not in os.environ.get("PATH", "").split(os.pathsep):
     os.environ["PATH"] = _envbin + os.pathsep + os.environ.get("PATH", "")
 
 import app_updater
-import database as db
-import dashboard_reporter
-import gpu_info
-import job_files
-import render_limits
+from core import database as db
+from core import dashboard_reporter
+from core import gpu_info
+from core import job_files
+from core import render_limits
 
 # Google Drive auto-upload là tùy chọn: thiếu thư viện google-* thì worker vẫn chạy bình thường.
 try:
-    import google_drive_upload as gdrive
+    from core import google_drive_upload as gdrive
 except Exception as _gdrive_err:
     gdrive = None
     _GDRIVE_IMPORT_ERROR = _gdrive_err
@@ -71,7 +71,7 @@ GPU_MIN_FREE_MB = 2048      # require at least this much free VRAM before claimi
 GPU_WAIT_SECONDS = 30       # back-off when the GPU is unhealthy/busy
 RENDER_IDLE_TIMEOUT = 20 * 60  # no new log output this long means the renderer is genuinely stuck
 # Ngoài ra mỗi video có giới hạn tổng thời gian riêng, tính theo engine + card GPU + độ dài video
-# (render_limits.py). Quá giới hạn thì coi như kẹt dù log vẫn chạy: dừng render, reset server của
+# (core/render_limits.py). Quá giới hạn thì coi như kẹt dù log vẫn chạy: dừng render, reset server của
 # engine đó để GPU không bị ép chạy mãi, và báo hỏng video đó (không thử lại).
 RENDER_POLL_SECONDS = 5
 MUSETALK_BATCH_COLLECT_SECONDS = 10
@@ -93,7 +93,7 @@ class JobTimedOut(Exception):
 
 
 class JobRejected(Exception):
-    """render_job.py exited RENDER_EXIT_REJECTED (the wan2 engine found no person, unreadable file, ...)."""
+    """core/render_job.py exited RENDER_EXIT_REJECTED (the wan2 engine found no person, unreadable file, ...)."""
 
 
 class JobCancelled(Exception):
@@ -450,7 +450,7 @@ def cleanup_old_musetalk_avatar_cache():
     _video_cache_key) nên hiếm khi được job khác tái sử dụng — khác với cache
     realtime (dùng lại liên tục qua nhiều phiên live, dọn thủ công qua tab
     "Avatar Cache"), cache này cần tự hết hạn để khỏi phình vô hạn trên đĩa.
-    musetalk_render_server.py touch lại avator_info.json mỗi lần avatar được
+    musetalk_engine/render_server.py touch lại avator_info.json mỗi lần avatar được
     dùng, nên mtime của file đó phản ánh đúng lần dùng gần nhất, không phải
     lần build."""
     if not MUSETALK_AVATARS_VIDEO_DIR.is_dir():
@@ -572,12 +572,12 @@ def _drive_safe_name(path):
 
 
 def _wan2_command(job, out_path):
-    """render_job.py args of a wan2 (Wan-Animate-2) job. Its inputs go in as uploaded: the wan2 server
+    """core/render_job.py args of a wan2 (Wan-Animate-2) job. Its inputs go in as uploaded: the wan2 server
     resamples the driving video to 30 fps and cuts the person-centric crop itself, and there is no audio
     to normalize. The stall timeout holds through long ComfyUI segments: the adapter prints a heartbeat
     every 30 s."""
     cmd = [
-        sys.executable, str(ROOT / "render_job.py"), "--engine", "wan2",
+        sys.executable, str(ROOT / "core" / "render_job.py"), "--engine", "wan2",
         "--job-id", str(job["id"]), "--ref-image", job["ref_image_path"], "--video", job["video_path"],
         "--output", str(out_path), "--preset", job.get("wan2_preset") or db.WAN2_DEFAULT_PRESET,
         "--seed", str(job["seed"]), "--keep-background", str(int(job.get("keep_background", 1))),
@@ -623,7 +623,7 @@ def process_job(job):
     _log(f"job #{job_id} normalized")
 
     cmd = [
-        sys.executable, str(ROOT / "render_job.py"),
+        sys.executable, str(ROOT / "core" / "render_job.py"),
         "--video", nv, "--audio", na, "--output", str(out_path),
         "--config", job["config_path"], "--checkpoint", job["checkpoint_path"],
         "--guidance", str(job["guidance"]), "--steps", str(job["steps"]),
@@ -769,14 +769,14 @@ def _reset_engine_server(engine, reason="timeout"):
     """Stop the render server of `engine` after one of its renders ran out of time.
 
     _run_render already killed the render's process group, which takes LatentSync and TBDub with it
-    (they run inside render_job.py). MuseTalk and wan2 (ComfyUI) run in servers of their own session
+    (they run inside core/render_job.py). MuseTalk and wan2 (ComfyUI) run in servers of their own session
     that keep working the GPU on the abandoned request; MuseTalk would even hand a retry the same
     in-flight render. The next job that needs the server starts a fresh one (_ensure_server)."""
     if engine == "musetalk":
-        import musetalk_adapter
+        from musetalk_engine import adapter as musetalk_adapter
         kill = musetalk_adapter._kill_server
     elif engine == "wan2":
-        import wan2_adapter
+        from wan2 import adapter as wan2_adapter
         kill = wan2_adapter._kill_server
     else:
         _log(f"{engine}: render process stopped, no separate server to reset")
@@ -862,7 +862,7 @@ def main():
     # Own thread, not the main claim loop below: that loop blocks for a render's full
     # duration (can be 1h+), which would starve dashboard pushes right when the GPU/job
     # status is most worth reporting. No-ops on every push until DASHBOARD_URL is set
-    # in .env (see dashboard_reporter.py), so this is always safe to start.
+    # in .env (see core/dashboard_reporter.py), so this is always safe to start.
     threading.Thread(
         target=dashboard_reporter.run_forever, args=(lambda: _RUNNING,), daemon=True
     ).start()

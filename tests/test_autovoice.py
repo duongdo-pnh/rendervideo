@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from latentsync.tts.autovoice import AutoVoiceError, AutoVoiceTTS
-import tts_errors
+from tts import errors as tts_errors
 
 
 WAV = b"RIFF" + b"\x00" * 64

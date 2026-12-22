@@ -130,7 +130,7 @@ class PromptTests(unittest.TestCase):
         json.dumps(p)
 
     def test_models_match_the_adapters_required_files(self):
-        import wan2_adapter
+        from wan2 import adapter as wan2_adapter
         names = {f.parent.name: f.name for f in wan2_adapter.REQUIRED_FILES if f.parent.parent.name == "wan-animate-2"}
         if not names:
             self.skipTest("wan2_adapter does not list the Wan-Animate-2 models")

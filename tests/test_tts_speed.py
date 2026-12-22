@@ -8,9 +8,9 @@ from unittest.mock import patch
 import pandas as pd
 
 import akali_bridge as ab
-import database as db
-import excel_import as xi
-import tts_db
+from core import database as db
+from tts import excel_import as xi
+from tts import db as tts_db
 from latentsync.tts import factory
 
 

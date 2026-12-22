@@ -15,7 +15,7 @@ mv ~/Downloads/<file-cua-ban>.json secrets/google_drive.json
 ## Bước 2 — Bóc secret từ JSON vào .env
 
 ```bash
-python google_drive_upload.py --extract secrets/google_drive.json
+python core/google_drive_upload.py --extract secrets/google_drive.json
 ```
 
 Lệnh này tự nhận dạng loại JSON và điền các biến tương ứng vào `.env` (chmod 600). Xong có thể **xóa file JSON**.
@@ -27,7 +27,7 @@ Lệnh này tự nhận dạng loại JSON và điền các biến tương ứng
 JSON có key `"installed"` hoặc `"web"`. Cần lấy refresh token **một lần** (mở trình duyệt, đăng nhập, bấm đồng ý):
 
 ```bash
-python google_drive_upload.py --auth
+python core/google_drive_upload.py --auth
 ```
 
 Refresh token tự lưu vào `.env`. Video upload lên sẽ **thuộc tài khoản Google của bạn**, tính vào dung lượng của bạn.
@@ -52,8 +52,8 @@ GOOGLE_DRIVE_UPLOAD_ENABLED=1
 ## Bước 5 — Kiểm tra & test
 
 ```bash
-python google_drive_upload.py --check          # credentials OK? vào được thư mục?
-python google_drive_upload.py video_test.mp4   # test upload thật, in ra link
+python core/google_drive_upload.py --check          # credentials OK? vào được thư mục?
+python core/google_drive_upload.py video_test.mp4   # test upload thật, in ra link
 ```
 
 Xong. Restart `queue_worker.py` là các job render xong sẽ tự lên Drive.
@@ -74,14 +74,14 @@ Thư mục Drive chính/
     └── video_render_tay.mp4
 ```
 
-Tên thư mục Excel lưu ở cột `drive_folder` trong `jobs.db` (chốt tại thời điểm tạo job); ngày thì lấy lúc render xong. Upload tay vào thư mục con bất kỳ: `python google_drive_upload.py video.mp4 --subfolder "Đơn hàng tháng 7"`.
+Tên thư mục Excel lưu ở cột `drive_folder` trong `jobs.db` (chốt tại thời điểm tạo job); ngày thì lấy lúc render xong. Upload tay vào thư mục con bất kỳ: `python core/google_drive_upload.py video.mp4 --subfolder "Đơn hàng tháng 7"`.
 
 ## Vận hành
 
 - **Tắt/bật nhanh:** đổi `GOOGLE_DRIVE_UPLOAD_ENABLED` (0/1) rồi restart worker.
 - **Upload lỗi:** xem cột `drive_error` trong DB hoặc log worker (`Drive upload FAILED`). Upload lại tay:
   ```bash
-  python google_drive_upload.py ~/Desktop/Renders/<ten_video>.mp4
+  python core/google_drive_upload.py ~/Desktop/Renders/<ten_video>.mp4
   ```
 - **Đổi thư mục đích:** sửa `GOOGLE_DRIVE_FOLDER_ID`, restart worker. Upload 1 lần sang thư mục khác: `--folder <ID>`.
 - Worker tắt giữa chừng khi đang upload → upload dở bị bỏ (file gốc không mất) — upload lại tay như trên.

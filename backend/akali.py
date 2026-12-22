@@ -8,7 +8,7 @@ akali_bridge.save_settings() cho lý do (claim() có tác dụng phụ thật).
 from fastapi import APIRouter, HTTPException
 
 import akali_bridge
-import database as db
+from core import database as db
 
 from . import workers
 from .models import AkaliCancelResponse, AkaliConfigRequest, AkaliStatus

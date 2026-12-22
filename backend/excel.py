@@ -1,8 +1,8 @@
 """Excel batch import + TTS queue endpoints.
 
-Mirrors web_ui.py's "📥 Import Excel" tab (preview_excel/submit_excel/
+Mirrors gradio_ui/web_ui.py's "📥 Import Excel" tab (preview_excel/submit_excel/
 export_excel_results) and its "Trạng thái TTS" section (tts_status_md/
-requeue_dead_letter) — same underlying excel_import.py/tts_db.py calls, JSON in
+requeue_dead_letter) — same underlying tts/excel_import.py/tts_db.py calls, JSON in
 and out instead of Gradio's gr.update() tuples.
 
 Preview -> submit state: Gradio keeps the parsed row data in a client-side
@@ -15,11 +15,11 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-import excel_import
-import gpu_info
-import job_files
-import tbdub_adapter
-import tts_db
+from tts import excel_import
+from core import gpu_info
+from core import job_files
+from tbdub_engine import adapter as tbdub_adapter
+from tts import db as tts_db
 from latentsync.tts.factory import available_providers, list_voices
 
 from .models import (

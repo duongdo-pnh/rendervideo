@@ -1,4 +1,4 @@
-// Mirrors job_naming.py exactly — the output filename ("<product>__<INTENT>" or
+// Mirrors core/job_naming.py exactly — the output filename ("<product>__<INTENT>" or
 // "<product>") is what the live system uses to auto-match video<->product, so the
 // client-side preview must compute the identical string the backend will use.
 

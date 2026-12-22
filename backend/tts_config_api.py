@@ -1,14 +1,14 @@
-"""TTS provider configuration endpoints — mirrors web_ui.py's "⚙️ Cấu hình TTS" tab.
+"""TTS provider configuration endpoints — mirrors gradio_ui/web_ui.py's "⚙️ Cấu hình TTS" tab.
 
-tts_config.py is already Gradio-independent (reads/writes .env directly), so
+tts/config.py is already Gradio-independent (reads/writes .env directly), so
 this is a thin wrapper, same pattern as excel.py's /api/tts/* status endpoints.
 The per-provider connect/test endpoints intentionally take credentials in the
 request body rather than reading .env — same as the Gradio tab, this lets a
 user try credentials before saving them.
 """
-import job_files
-import tts_config
-import tts_errors
+from core import job_files
+from tts import config as tts_config
+from tts import errors as tts_errors
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
@@ -31,7 +31,7 @@ def schema():
         provider_fields={p: [list(f) for f in fields] for p, fields in tts_config.PROVIDER_FIELDS.items()},
         provider_labels=tts_config.PROVIDER_LABELS,
         # 4 giọng cố định mỗi provider, không cần credentials/kết nối mạng —
-        # mirrors web_ui.py's static VbeeTTS.CURATED_VOICES / AusynclabTTS.CURATED_VOICES dropdowns.
+        # mirrors gradio_ui/web_ui.py's static VbeeTTS.CURATED_VOICES / AusynclabTTS.CURATED_VOICES dropdowns.
         curated_voices={
             "vbee": [VoiceChoice(label=label, value=value) for label, value in VbeeTTS.CURATED_VOICES],
             "ausynclab": [VoiceChoice(label=label, value=value) for label, value in AusynclabTTS.CURATED_VOICES],

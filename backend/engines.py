@@ -16,9 +16,9 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
 
-import database as db
-import wan2_adapter
-import wan2_setup
+from core import database as db
+from wan2 import adapter as wan2_adapter
+from wan2 import installer as wan2_setup
 from wan2 import plate_key
 
 from .models import (

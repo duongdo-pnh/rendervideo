@@ -5,9 +5,9 @@ doc_api/APi_RENDER_QUEUE.md). akali_bridge.py no-ops immediately if
 AKALI_URL/AKALI_WORKER_KEY aren't set (see its bridge_enabled()), so starting
 it unconditionally is fine even before the "Kết nối akali" tab is configured.
 
-musetalk_render_server.py is deliberately NOT started here — it already
+musetalk_engine/render_server.py is deliberately NOT started here — it already
 auto-starts itself, lazily, the first time a render job actually needs it
-(see musetalk_adapter.py's _ensure_server(), which has its own cross-process
+(see musetalk_engine/adapter.py's _ensure_server(), which has its own cross-process
 lock). Duplicating that here would pin ~5.5GB of VRAM before it's needed.
 
 All three scripts already refuse to run a second instance (flock-based lock,
@@ -83,7 +83,7 @@ def _kill_stale_worker(script: str):
     src/lib.rs), NOT script's own mtime: tar preserves original mtimes on
     extract, so an unmodified file like queue_worker.py keeps an old mtime
     even in a freshly-extracted tree, while the actual change was in a
-    module it imports (google_drive_upload.py, say) — comparing the whole
+    module it imports (core/google_drive_upload.py, say) — comparing the whole
     tree's last-refreshed marker instead of one file catches that case. In a
     dev checkout (no .bundled-version, never extracted from a bundle) this
     is always a no-op, which is correct — nothing to compare against.
@@ -198,6 +198,13 @@ def start_all() -> None:
     for python in (MAIN_PYTHON, MUSETALK_PYTHON):
         _ensure_pkg_resources(python)
 
+    # Bản vừa cập nhật có thể còn file cũ ở gốc (code đã dời vào package): dọn trước khi chạy worker.
+    try:
+        import app_updater
+        app_updater.remove_obsolete_files()
+    except Exception as e:
+        print(f"[workers] remove_obsolete_files failed: {e}")
+
     for script in _WORKER_SCRIPTS:
         stale = _was_stale(script)
         still_running = _kill_stale_worker(script)
@@ -213,10 +220,10 @@ def start_all() -> None:
 
     # An update ships wan2/ but not its venvs/models: install them in the background when
     # this machine can run Wan2 (no-op once installed, or on GPUs under ~20 GB).
-    import wan2_setup
+    from wan2 import installer as wan2_setup
     wan2_setup.auto_start()
     # Same for the TBDub lip-sync engine (its checkout, venv and ~15 GB of models; GPUs from 20 GB, or a measured low-VRAM card).
-    import tbdub_setup
+    from tbdub_engine import installer as tbdub_setup
     tbdub_setup.auto_start()
 
 

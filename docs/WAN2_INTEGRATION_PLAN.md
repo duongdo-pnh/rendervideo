@@ -20,12 +20,12 @@ dùng lại nền đã lưu), cộng ~1–2 phút khởi động ComfyUI nếu s
 
 ```
 UI (POST /api/jobs/animate)  ─┐
-akali_bridge (engine "wan2") ─┴─► db.add_wan2_job ─► queue_worker ─► render_job.py --engine wan2
+akali_bridge (engine "wan2") ─┴─► db.add_wan2_job ─► queue_worker ─► core/render_job.py --engine wan2
                                                                          │ gpu_lock() + tạm tắt server MuseTalk
                                                                          ▼
                                     wan2_adapter.render()  (venv chính, gọi qua Unix socket .wan2.sock)
                                                                          ▼
-          wan2_render_server.py  (engines/Wan2/.venv, thường trú)
+          wan2/render_server.py  (engines/Wan2/.venv, thường trú)
              ├─ ComfyUI con  127.0.0.1:8189  (Wan-Animate-2, mỗi đoạn một prompt)
              ├─ RVM (tách người), DWPose (điểm mắt / tay), LaMa (nền dự phòng)
              └─ FireRed: subprocess wan2/edit_worker.py trong engines/Wan2/.venv-edit
@@ -35,8 +35,8 @@ akali_bridge (engine "wan2") ─┴─► db.add_wan2_job ─► queue_worker �
 
 | File | Vai trò |
 |---|---|
-| `wan2_render_server.py` | Server socket thường trú: nạp RVM/DWPose, sở hữu ComfyUI, chạy cả luồng một job (§3) |
-| `wan2_adapter.py` | Phía venv chính: bật server (lazy), gửi job, nhận tiến độ, huỷ, tắt server; `missing_files()`, `unavailable_reason()` |
+| `wan2/render_server.py` | Server socket thường trú: nạp RVM/DWPose, sở hữu ComfyUI, chạy cả luồng một job (§3) |
+| `wan2/adapter.py` | Phía venv chính: bật server (lazy), gửi job, nhận tiến độ, huỷ, tắt server; `missing_files()`, `unavailable_reason()` |
 | `wan2/comfy.py` | `ComfyProcess` (khởi động/tắt ComfyUI, ghi `extra_model_paths.yaml`) và `ComfyClient` (gửi prompt, đọc tiến độ qua websocket, `/interrupt`, `/free`) |
 | `wan2/graph.py` | Graph API của blueprint "Motion Transfer (Wan Animate 2 Distilled)" và cách chia video thành đoạn; `PRESET_STEPS` |
 | `wan2/crop.py` | Hình học: khung người (RVM), căn mặt (DWPose), vùng crop, tô tay khỏi ảnh gốc, ghi input, `Compositor` ghép lên nền, ghi video |
@@ -45,7 +45,7 @@ akali_bridge (engine "wan2") ─┴─► db.add_wan2_job ─► queue_worker �
 | `wan2/plate.py`, `wan2/plate_key.py`, `wan2/edit_worker.py` | Nền sạch FireRed: khoá cache, lưu/đọc `wan2_cache/plates`, worker chạy trong `.venv-edit` |
 | `wan2/faceswap.py` | Face lock sau khi render |
 | `wan2/config.py` | Đường dẫn (đổi được bằng biến `WAN2_*`), cổng ComfyUI, thông số video ra |
-| `wan2_setup.py`, `install/setup_wan2.sh`, `install/download_wan2_models.sh` | Tự cài, chuyển layout cũ (§8) |
+| `wan2/installer.py`, `install/setup_wan2.sh`, `install/download_wan2_models.sh` | Tự cài, chuyển layout cũ (§8) |
 | `backend/engines.py` | `/api/engines/wan2*` |
 | `backend/jobs.py` | `POST /api/jobs/animate`, `GET /api/jobs/{id}/ref-image` |
 | `akali_bridge.py` | Nhánh job akali `engine = "wan2"` (xem `doc_api/AKALI_WAN2.md`) |
@@ -106,7 +106,7 @@ lock.
 
 | Việc | Cách làm |
 |---|---|
-| Bật | **Lazy:** job wan2 đầu tiên mới spawn `engines/Wan2/.venv/bin/python wan2_render_server.py` (flock `.wan2_start.lock`, socket `.wan2.sock`, log `logs/wan2_server.log`). Server khởi động ComfyUI và nạp model nhỏ **trước** khi mở socket, nên đã trả lời `status` là render được. Chờ tối đa `WAN2_START_TIMEOUT` (600 s). |
+| Bật | **Lazy:** job wan2 đầu tiên mới spawn `engines/Wan2/.venv/bin/python wan2/render_server.py` (flock `.wan2_start.lock`, socket `.wan2.sock`, log `logs/wan2_server.log`). Server khởi động ComfyUI và nạp model nhỏ **trước** khi mở socket, nên đã trả lời `status` là render được. Chờ tối đa `WAN2_START_TIMEOUT` (600 s). |
 | Giới hạn RAM | Có systemd user thì chạy trong scope `MemoryMax=26G` (`WAN2_MEMORY_MAX`), `OOMPolicy=continue`: OOM chỉ giết server, không giết desktop hay queue worker. |
 | Giữ | Thường trú giữa các job, không có hẹn giờ tự tắt. ComfyUI giữ trọng số giữa các job. |
 | Tắt | (a) Job **MuseTalk/LatentSync** gọi `wan2_adapter.ensure_stopped()`: chờ render wan2 đang chạy xong (khoá `.wan2_active.lock`), tắt cả nhóm tiến trình (server + ComfyUI + FireRed), rồi nhả khoá ngay. (b) `POST /api/engines/wan2/server/stop` (409 nếu đang render). (c) Lỗi CUDA / ComfyUI chết: adapter tắt server, job kế tiếp bật lại. Model không bao giờ bị xoá. |
@@ -167,7 +167,7 @@ trong các đoạn dài.
 
 Lưu trong bảng `jobs`: `ref_image_path`, `background_path`, `wan2_preset`, `keep_background`, `auto_background`,
 `table_line`, `sharp_hands`, `face_lock`, `progress`. DB cũ có cột `fun5b_preset` / `engine = 'fun5b'` được
-`database.py` tự đổi sang `wan2_preset` / `wan2` khi khởi động.
+`core/database.py` tự đổi sang `wan2_preset` / `wan2` khi khởi động.
 
 ---
 
@@ -200,11 +200,11 @@ UI: trang "Chuyển động nhân vật" (`/animate`, tab Tạo và Nền đã l
 - **Bỏ qua** (ghi lý do cho UI, không tải gì): không có GPU NVIDIA hoặc GPU < 20 GB VRAM (vd 3080 Ti 12 GB).
 - **Lỗi sửa được rồi thử lại** (nút "Cài lại"): **driver NVIDIA < 580** (torch cu130 cần CUDA 13), thiếu `git/curl/tar/gcc…`,
   thiếu dung lượng, mất mạng.
-- **7 bước của `setup_wan2.sh`:** (1) `wan2_setup.py preflight`; (2) `uv` + Python 3.11.15; (3) clone ComfyUI theo pin
-  trong `install/wan2-source.json` rồi `wan2_setup.py migrate`; (4) `engines/Wan2/.venv` từ
+- **7 bước của `setup_wan2.sh`:** (1) `wan2/installer.py preflight`; (2) `uv` + Python 3.11.15; (3) clone ComfyUI theo pin
+  trong `install/wan2-source.json` rồi `wan2/installer.py migrate`; (4) `engines/Wan2/.venv` từ
   `install/wan2-comfy-requirements.lock` (index cu130); (5) `.venv-edit` từ `install/wan2-edit-requirements.lock`
   (cu128); (6) `install/download_wan2_models.sh` (~58 GB, pin commit Hugging Face, kiểm md5/sha256, tự thử lại);
-  (7) `wan2_setup.py verify` + kiểm tra CUDA trong venv.
+  (7) `wan2/installer.py verify` + kiểm tra CUDA trong venv.
 - Venv và checkout dựng dưới tên `*.partial`, đủ rồi mới đổi tên. Engine coi là sẵn sàng khi
   `wan2_adapter.missing_files()` rỗng; `wan2_setup.installed()` đòi thêm FireRed và `inswapper_128.onnx`.
 - Máy đang cài thì `akali_bridge` **không** khai báo `wan2` khi claim; cài xong là tự khai báo ở lần claim kế tiếp.

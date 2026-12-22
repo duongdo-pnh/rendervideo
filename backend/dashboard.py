@@ -9,7 +9,7 @@ dashboard_reporter._DEFAULT_DASHBOARD_URL vì mọi máy render đẩy về cùn
 """
 from fastapi import APIRouter
 
-import dashboard_reporter
+from core import dashboard_reporter
 
 from .models import DashboardConfigRequest, DashboardStatus
 

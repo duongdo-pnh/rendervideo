@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import database as db
+from core import database as db
 import queue_worker as qw
 
 

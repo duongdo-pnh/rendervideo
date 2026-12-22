@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import database as db
-import tbdub_adapter
+from core import database as db
+from tbdub_engine import adapter as tbdub_adapter
 
 
 class TbdubAdapterTests(unittest.TestCase):
@@ -35,15 +35,15 @@ class TbdubAdapterTests(unittest.TestCase):
                            ("NVIDIA GeForce RTX 3080", 12.0),     # the 12 GB RTX 3080 is not the measured card
                            ("NVIDIA GeForce RTX 3070", 8.0)]
                 for name, total in refused:
-                    with mock.patch("gpu_info.gpu_total_gib", return_value=total), \
-                            mock.patch("gpu_info.current_gpu_name", return_value=name):
+                    with mock.patch("core.gpu_info.gpu_total_gib", return_value=total), \
+                            mock.patch("core.gpu_info.current_gpu_name", return_value=name):
                         reason, missing = adapter.unavailable_reason()
                     self.assertIn("20 GB", reason, name)
                     self.assertEqual(missing, [])
                 for name, total in (("NVIDIA GeForce RTX 3080", 10.0), ("NVIDIA GeForce RTX 3080 Ti", 12.0),
                                     ("NVIDIA GeForce RTX 3090", 24.0)):
-                    with mock.patch("gpu_info.gpu_total_gib", return_value=total), \
-                            mock.patch("gpu_info.current_gpu_name", return_value=name):
+                    with mock.patch("core.gpu_info.gpu_total_gib", return_value=total), \
+                            mock.patch("core.gpu_info.current_gpu_name", return_value=name):
                         self.assertEqual(adapter.unavailable_reason(), (None, []))
             finally:
                 os.environ.pop("TBDUB_DIR", None)
@@ -73,8 +73,8 @@ class TbdubAdapterTests(unittest.TestCase):
     def test_render_passes_the_vram_limit_on_a_small_card(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(tbdub_adapter, "unavailable_reason", return_value=(None, [])), \
-                mock.patch("gpu_info.gpu_total_gib", return_value=10.0), \
-                mock.patch("gpu_info.current_gpu_name", return_value="NVIDIA GeForce RTX 3080"), \
+                mock.patch("core.gpu_info.gpu_total_gib", return_value=10.0), \
+                mock.patch("core.gpu_info.current_gpu_name", return_value="NVIDIA GeForce RTX 3080"), \
                 mock.patch.dict(os.environ, {}, clear=False), \
                 mock.patch("subprocess.run") as run:
             os.environ.pop("TBDUB_VRAM_LIMIT", None)
@@ -119,9 +119,9 @@ class TbdubJobTests(unittest.TestCase):
 
 class TbdubWiringTests(unittest.TestCase):
     def test_render_job_cli_accepts_tbdub(self):
-        import render_job
+        from core import render_job
         with mock.patch.object(render_job, "render") as render, \
-                mock.patch("sys.argv", ["render_job.py", "--video", "v.mp4", "--audio", "a.wav", "--output", "o.mp4",
+                mock.patch("sys.argv", ["core/render_job.py", "--video", "v.mp4", "--audio", "a.wav", "--output", "o.mp4",
                                         "--config", "c.yaml", "--checkpoint", "k.pt", "--engine", "tbdub"]):
             render_job.main()
         self.assertEqual(render.call_args.args[-1], "tbdub")

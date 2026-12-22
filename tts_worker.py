@@ -26,11 +26,11 @@ _envbin = os.path.dirname(sys.executable)
 if _envbin and _envbin not in os.environ.get("PATH", "").split(os.pathsep):
     os.environ["PATH"] = _envbin + os.pathsep + os.environ.get("PATH", "")
 
-import dashboard_reporter
-import tts_db
-import tts_errors
-import database as db
-import excel_import as xi
+from core import dashboard_reporter
+from tts import db as tts_db
+from tts import errors as tts_errors
+from core import database as db
+from tts import excel_import as xi
 from latentsync.tts import factory
 
 POLL_SECONDS = 2.0

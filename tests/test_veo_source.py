@@ -1336,12 +1336,12 @@ class ApiTests(unittest.TestCase):
         out = self.tmp / "source.mp4"
         out.write_bytes(b"x")
         self.vdb.update(job["id"], status="done", output_path=str(out), drive_error="hỏng", drive_pending=0)
-        with mock.patch("google_drive_upload.drive_enabled", return_value=True):
+        with mock.patch("core.google_drive_upload.drive_enabled", return_value=True):
             r = self.c.post(f"/api/veo/jobs/{job['id']}/drive")
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json()["drive_pending"])
         self.assertIsNone(r.json()["drive_error"])
-        with mock.patch("google_drive_upload.drive_enabled", return_value=False):
+        with mock.patch("core.google_drive_upload.drive_enabled", return_value=False):
             self.assertEqual(self.c.post(f"/api/veo/jobs/{job['id']}/drive").status_code, 409)
 
     def test_continuation_cycle_returns_with_omni(self):

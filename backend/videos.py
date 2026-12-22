@@ -1,12 +1,12 @@
 """Rendered-video browse/preview/delete endpoints — reads Desktop/Renders directly
-off disk, same source of truth web_ui.py's "📺 Video đã render" tab uses.
+off disk, same source of truth gradio_ui/web_ui.py's "📺 Video đã render" tab uses.
 """
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-import rendered_videos
+from core import rendered_videos
 from .models import DeletedJobsResponse, VideoOut
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])

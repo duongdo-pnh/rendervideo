@@ -1,7 +1,7 @@
 """FastAPI backend for the render queue — replaces Gradio's built-in server.
 
 Desktop-app model: this binds to 127.0.0.1 only (see run.py), no LAN/external
-exposure needed. web_ui.py keeps running on its own port in parallel until the
+exposure needed. gradio_ui/web_ui.py keeps running on its own port in parallel until the
 new frontend (Phase 2) reaches feature parity — this is additive, not a cutover.
 """
 import asyncio
@@ -15,8 +15,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-import dashboard_reporter
-import database as db
+from core import dashboard_reporter
+from core import database as db
 
 from . import akali, avatars, dashboard, drive, engines, excel, jobs, livestream, tbdub, tts_config_api, update, veo, videos, workers, ws
 

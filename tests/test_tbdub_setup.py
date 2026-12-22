@@ -1,4 +1,4 @@
-"""Automatic TBDub install after an update (tbdub_setup.py, install/setup_tbdub.sh, install/tbdub-source.json)."""
+"""Automatic TBDub install after an update (tbdub_engine/installer.py, install/setup_tbdub.sh, install/tbdub-source.json)."""
 import fcntl
 import subprocess
 import tempfile
@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import gpu_info
-import tbdub_adapter
-import tbdub_setup as ts
+from core import gpu_info
+from tbdub_engine import adapter as tbdub_adapter
+from tbdub_engine import installer as ts
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -98,7 +98,7 @@ class PreflightTests(unittest.TestCase):
     def test_not_enough_disk_is_a_retryable_failure(self):
         with patch.object(gpu_info, "gpu_total_gib", return_value=24.0), \
                 patch.object(ts, "bytes_needed", return_value=31e9), \
-                patch("wan2_setup.running", return_value=False), \
+                patch("wan2.installer.running", return_value=False), \
                 patch.object(ts.shutil, "disk_usage", return_value=type("U", (), {"free": 20e9})()):
             code, reason = ts.preflight()
         self.assertEqual(code, 1)
@@ -107,7 +107,7 @@ class PreflightTests(unittest.TestCase):
     def test_room_for_a_running_wan2_install_is_kept(self):
         with patch.object(gpu_info, "gpu_total_gib", return_value=24.0), \
                 patch.object(ts, "bytes_needed", return_value=31e9), \
-                patch("wan2_setup.running", return_value=True), patch("wan2_setup.bytes_needed", return_value=80e9), \
+                patch("wan2.installer.running", return_value=True), patch("wan2.installer.bytes_needed", return_value=80e9), \
                 patch.object(ts.shutil, "disk_usage", return_value=type("U", (), {"free": 100e9})()):
             code, reason = ts.preflight()
         self.assertEqual(code, 1)
@@ -116,7 +116,7 @@ class PreflightTests(unittest.TestCase):
     def test_big_gpu_with_room_goes(self):
         with patch.object(gpu_info, "gpu_total_gib", return_value=24.0), \
                 patch.object(ts, "bytes_needed", return_value=31e9), \
-                patch("wan2_setup.running", return_value=False), \
+                patch("wan2.installer.running", return_value=False), \
                 patch.object(ts.shutil, "disk_usage", return_value=type("U", (), {"free": 200e9})()):
             self.assertEqual(ts.preflight()[0], 0)
 
@@ -199,7 +199,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(len(ts.source()["commit"]), 40)
 
     def test_plan_lines_have_seven_fields(self):
-        out = subprocess.run([str(ROOT / "venv" / "bin" / "python"), str(ROOT / "tbdub_setup.py"), "plan"],
+        out = subprocess.run([str(ROOT / "venv" / "bin" / "python"), str(ROOT / "tbdub_engine/installer.py"), "plan"],
                              cwd=ROOT, check=True, capture_output=True, text=True).stdout
         lines = out.strip().splitlines()
         self.assertEqual(len(lines), len(ts.model_files()))

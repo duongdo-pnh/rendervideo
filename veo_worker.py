@@ -30,13 +30,13 @@ if _envbin and _envbin not in os.environ.get("PATH", "").split(os.pathsep):
     os.environ["PATH"] = _envbin + os.pathsep + os.environ.get("PATH", "")
 
 import app_updater
-import database as db_main
+from core import database as db_main
 from veo_source import assemble, flow, prompts, quality
 from veo_source import db, continuation, jobs, pool, render, seam_agent, seams as seam_review
 
 # Đẩy source lên Google Drive là tuỳ chọn (như job render): thiếu thư viện google-* thì worker vẫn chạy.
 try:
-    import google_drive_upload as gdrive
+    from core import google_drive_upload as gdrive
 except Exception as _gdrive_err:
     gdrive = None
     _GDRIVE_IMPORT_ERROR = _gdrive_err

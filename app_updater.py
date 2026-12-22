@@ -129,7 +129,7 @@ def _upload_in_progress():
 def _env(name, default=""):
     try:
         from dotenv import dotenv_values
-        from env_path import resolve_env_path
+        from core.env_path import resolve_env_path
 
         value = dotenv_values(resolve_env_path(ROOT / ".env")).get(name)
     except Exception:
@@ -171,7 +171,7 @@ def auto_enabled():
 
 
 def set_auto(on):
-    import google_drive_upload as gdrive
+    from core import google_drive_upload as gdrive
 
     gdrive._update_env_file({"APP_AUTO_UPDATE": "1" if on else "0"})
 
@@ -276,7 +276,7 @@ def _list_public(fid):
 
 
 def _list_api(fid):
-    import google_drive_upload as gdrive
+    from core import google_drive_upload as gdrive
 
     service = gdrive.get_service()
     res = service.files().list(q=f"'{fid}' in parents and trashed=false", fields="files(id,name)",
@@ -458,7 +458,7 @@ def _clear_pending():
 
 def machine_idle():
     """Không còn render nào đang chạy và không có video nào đang đẩy lên Drive."""
-    import database as db
+    from core import database as db
 
     if db.list_rendering_jobs():
         return False
@@ -490,6 +490,47 @@ def _terminate(pid, label, timeout=30):
             pass
 
 
+# Bản cũ để code ở gốc repo; nay đã dời vào package (core/, tts/, musetalk_engine/...). Cập nhật chỉ
+# giải nén đè (tar -x) nên file cũ vẫn nằm lại ở gốc trên máy đã cài: xoá đúng danh sách này.
+# Không ai import chúng nữa, chỉ dọn cho gọn. Không đụng tới checkout git (máy dev).
+OBSOLETE_FILES = (
+    "database.py", "job_files.py", "job_naming.py", "render_limits.py", "rendered_videos.py",
+    "render_job.py", "gpu_info.py", "env_path.py", "google_drive_upload.py", "dashboard_reporter.py",
+    "excel_import.py", "tts_db.py", "tts_config.py", "tts_voice.py", "tts_errors.py",
+    "tts_voice_config.json", "extend_video.py", "color_correct_mouth.py", "restore_mouth_gfpgan.py",
+    "postprocess_mouth.py", "avatar_cache_lib.py", "precompute_avatar.py", "render_with_cache.py",
+    "batch_render.py", "merge_clips.py", "web_ui.py", "gradio_app.py", "musetalk_adapter.py",
+    "musetalk_render_server.py", "musetalk_stream_api.py", "avatar_cache.py", "stream_ui.py",
+    "tbdub_adapter.py", "tbdub_setup.py", "wan2_adapter.py", "wan2_render_server.py", "wan2_setup.py",
+    "inference.sh", "GOOGLE_DRIVE_SETUP.md", "cog.yaml", "predict.py", "test_gpu.py",
+    "train_syncnet.sh", "train_unet.sh", "data_processing_pipeline.sh", "inference_thl.sh",
+    "scripts/train_syncnet.py", "scripts/train_unet.py",
+)
+OBSOLETE_DIRS = ("musetalk_streaming",)
+
+
+def remove_obsolete_files(root=None):
+    """Xoá mã nguồn cũ còn sót ở gốc sau khi cập nhật lên bản đã dời code vào package.
+    Trả số mục đã xoá. Bỏ qua thư mục là checkout git: ở đó git tự quản lý file."""
+    root = Path(root or ROOT)
+    if (root / ".git").exists() or not (root / "core" / "database.py").is_file():
+        return 0
+    removed = 0
+    for rel in OBSOLETE_FILES:
+        p = root / rel
+        if p.is_file() and not p.is_symlink():
+            p.unlink(missing_ok=True)
+            removed += 1
+    for rel in OBSOLETE_DIRS:
+        p = root / rel
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
+            removed += 1
+    if removed:
+        _log(f"đã xoá {removed} file/thư mục mã nguồn cũ ở gốc (đã dời vào package)")
+    return removed
+
+
 def stop_engine_servers():
     """Server MuseTalk/Wan2 thường trú (sống tách khỏi queue_worker) vẫn giữ code cũ sau khi thay
     mã nguồn: tắt đi, job sau tự bật lại bằng code mới. Chỉ tắt server đang rảnh — đang có
@@ -497,7 +538,7 @@ def stop_engine_servers():
     try:
         import fcntl as _fcntl
 
-        import musetalk_adapter
+        from musetalk_engine import adapter as musetalk_adapter
 
         with open(musetalk_adapter.ACTIVE_LOCK, "a+") as active:
             try:
@@ -512,7 +553,7 @@ def stop_engine_servers():
     except Exception as e:
         _log(f"không tắt được server MuseTalk (bỏ qua): {e}")
     try:
-        import wan2_adapter
+        from wan2 import adapter as wan2_adapter
 
         wan2_adapter.stop_server()
     except Exception as e:
@@ -591,6 +632,7 @@ def apply(src_tar, version, new_requirements=None, deb=None):
     for script in WORKER_SCRIPTS:
         _terminate(_lock_pid(script), script)
     subprocess.run(["tar", "-xzf", str(src_tar), "-C", str(ROOT)], check=True)
+    remove_obsolete_files()
     VERSION_MARKER.write_text(version)
     if new_requirements:
         mark_requirements_installed()

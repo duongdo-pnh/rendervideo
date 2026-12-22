@@ -329,7 +329,7 @@ class StaleWorkerTests(unittest.TestCase):
                 patch.object(self.w, "_kill_stale_worker", return_value=4242), \
                 patch.object(self.w.threading, "Thread") as thread, \
                 patch.object(self.w, "_spawn", side_effect=started.append), \
-                patch("wan2_setup.auto_start"):
+                patch("wan2.installer.auto_start"):
             self.w.start_all()
         self.assertEqual(started, [])
         self.assertEqual(thread.call_args.kwargs["args"], ("queue_worker.py", 4242))
@@ -524,7 +524,7 @@ class UpdateApiTests(_TempRoot):
         super().setUp()
         from fastapi.testclient import TestClient
 
-        import dashboard_reporter
+        from core import dashboard_reporter
         from backend import app as app_module
 
         p = patch.object(dashboard_reporter, "dashboard_enabled", lambda: True)

@@ -1,7 +1,7 @@
 """Render-queue job endpoints.
 
-Wraps database.py directly (no Gradio dependency) — mirrors the behavior of
-web_ui.py's add_to_queue / refresh_status / do_prioritize_job / do_delete_job /
+Wraps core/database.py directly (no Gradio dependency) — mirrors the behavior of
+gradio_ui/web_ui.py's add_to_queue / refresh_status / do_prioritize_job / do_delete_job /
 do_clear, just returning JSON instead of gr.update() tuples.
 """
 import json
@@ -12,13 +12,13 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 import akali_bridge
-import database as db
-import gpu_info
-import job_files
-import tbdub_adapter
-import tts_db
-from job_naming import KIND_ANSWER, build_name, slug_key
-from render_job import OUT_RES
+from core import database as db
+from core import gpu_info
+from core import job_files
+from tbdub_engine import adapter as tbdub_adapter
+from tts import db as tts_db
+from core.job_naming import KIND_ANSWER, build_name, slug_key
+from core.render_job import OUT_RES
 
 from .engines import unavailable_reason
 from .models import (
@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 @router.get("", response_model=list[JobOut])
 def list_jobs():
     """Rendering + queued (priority order) + history, newest first within each group —
-    same ordering web_ui.py's _table_rows() uses for the queue-status table."""
+    same ordering gradio_ui/web_ui.py's _table_rows() uses for the queue-status table."""
     jobs = db.list_jobs(limit=200)
     rendering = [j for j in jobs if j["status"] == db.STATUS_RENDERING]
     queued = sorted(

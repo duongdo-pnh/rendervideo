@@ -1,4 +1,4 @@
-/** "45s" / "5p 23s" / "1h 05p" style duration, matching the old web_ui.py `_fmt_secs` helper. */
+/** "45s" / "5p 23s" / "1h 05p" style duration, matching the old gradio_ui/web_ui.py `_fmt_secs` helper. */
 export function formatDuration(seconds: number | null | undefined, opts?: { inProgress?: boolean }): string {
   if (seconds == null || Number.isNaN(seconds)) return '—'
   const s = Math.max(0, Math.round(seconds))

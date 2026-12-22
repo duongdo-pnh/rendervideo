@@ -13,11 +13,11 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-import database as db
-import wan2_adapter
-import job_files
+from core import database as db
+from wan2 import adapter as wan2_adapter
+from core import job_files
 import queue_worker
-import tts_db
+from tts import db as tts_db
 from wan2 import plate_key
 
 
@@ -136,9 +136,9 @@ class WorkerCommandTests(_TempDb):
 
 class RenderJobCliTests(unittest.TestCase):
     def test_wan2_engine_goes_to_its_own_cli(self):
-        import render_job
+        from core import render_job
 
-        argv = ["render_job.py", "--engine", "wan2", "--job-id", "5", "--ref-image", "i.png",
+        argv = ["core/render_job.py", "--engine", "wan2", "--job-id", "5", "--ref-image", "i.png",
                 "--video", "v.mp4", "--output", "o.mp4", "--table-line", "0.5"]
         with patch("sys.argv", argv), patch.object(render_job, "render_wan2") as render:
             render_job.main()
@@ -147,9 +147,9 @@ class RenderJobCliTests(unittest.TestCase):
         self.assertEqual(args[8], 0.5)  # table_line
 
     def test_rejected_input_exits_with_the_no_retry_code(self):
-        import render_job
+        from core import render_job
 
-        argv = ["render_job.py", "--engine", "wan2", "--job-id", "5", "--ref-image", "i.png",
+        argv = ["core/render_job.py", "--engine", "wan2", "--job-id", "5", "--ref-image", "i.png",
                 "--video", "v.mp4", "--output", "o.mp4"]
         with patch("sys.argv", argv), \
                 patch.object(render_job, "render_wan2", side_effect=wan2_adapter.RenderRejected("no person")), \
@@ -163,7 +163,7 @@ class ServerSegmentTests(unittest.TestCase):
     def test_server_runs_the_graph_segments(self):
         # wan2_render_server needs torch; check it splits the clip with wan2.graph and keeps the frames it
         # names (the segment maths itself: tests/test_wan2_graph.py).
-        src = (Path(__file__).resolve().parent.parent / "wan2_render_server.py").read_text()
+        src = (Path(__file__).resolve().parent.parent / "wan2/render_server.py").read_text()
         self.assertIn("G.segments(total)", src)
         self.assertIn('keep = (files[1:] if seg["cont"] else files)[: seg["new"]]', src)
 
@@ -236,7 +236,7 @@ class ApiTests(_TempDb):
         super().setUp()
         from fastapi.testclient import TestClient
 
-        import dashboard_reporter
+        from core import dashboard_reporter
         from backend import app as app_module, engines, jobs
 
         self.plates = self.tmp / "plates"
@@ -311,7 +311,7 @@ class ApiTests(_TempDb):
         self.assertEqual(db.WAN2_PRESETS, ("fast", "balanced", "natural", "natural_light"))
 
     def test_info_says_whether_this_gpu_can_ever_run_wan2(self):
-        import gpu_info
+        from core import gpu_info
 
         for gib, supported in ((10.0, False), (12.0, False), (0.0, False), (24.0, True)):
             with patch.object(gpu_info, "gpu_total_gib", return_value=gib):

@@ -1,6 +1,6 @@
 import unittest
 
-from stream_ui import _compose_push_url
+from musetalk_engine.stream_ui import _compose_push_url
 
 
 class StreamUiTests(unittest.TestCase):

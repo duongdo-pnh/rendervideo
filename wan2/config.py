@@ -5,7 +5,7 @@ Everything heavy lives outside git, next to the other engines (install/setup_wan
   checkpoints/wan2/                 also firered-image-edit/ + qwen-image-edit/ (clean plates), faceswap/, rvm/, dwpose/,
                                     lama/
   engines/Wan2/ComfyUI              upstream checkout pinned in install/wan2-source.json, unpatched
-  engines/Wan2/.venv                ComfyUI's and wan2_render_server.py's interpreter (Python 3.11, torch 2.14+cu130)
+  engines/Wan2/.venv                ComfyUI's and wan2/render_server.py's interpreter (Python 3.11, torch 2.14+cu130)
   engines/Wan2/.venv-edit           FireRed's interpreter (wan2/edit_worker.py, torch 2.8+cu128)
   wan2_cache/                       clean plates, ComfyUI's per-job work dirs, Triton/Inductor compile results
 Each can be moved with an env var: WAN2_CKPT_DIR, WAN2_MODEL_DIR, WAN2_COMFY_DIR, WAN2_EDIT_PYTHON,

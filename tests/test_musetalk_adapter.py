@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from musetalk_adapter import _wait_for_response
+from musetalk_engine.adapter import _wait_for_response
 
 
 class MuseTalkAdapterTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class MuseTalkAdapterTests(unittest.TestCase):
 
         client = Client()
         output = StringIO()
-        with patch("musetalk_adapter.select.select",
+        with patch("musetalk_engine.adapter.select.select",
                    side_effect=[([], [], []), ([client], [], [])]), redirect_stdout(output):
             line = _wait_for_response(client, heartbeat_seconds=30, max_render_seconds=7200)
         self.assertEqual(line, '{"ok": true}')
@@ -28,8 +28,8 @@ class MuseTalkAdapterTests(unittest.TestCase):
             def setblocking(self, _value):
                 pass
 
-        with patch("musetalk_adapter.select.select", return_value=([], [], [])), \
-             patch("musetalk_adapter.time.monotonic", side_effect=[0, 0, 7201]):
+        with patch("musetalk_engine.adapter.select.select", return_value=([], [], [])), \
+             patch("musetalk_engine.adapter.time.monotonic", side_effect=[0, 0, 7201]):
             with self.assertRaises(TimeoutError):
                 _wait_for_response(Client(), heartbeat_seconds=30, max_render_seconds=7200)
 

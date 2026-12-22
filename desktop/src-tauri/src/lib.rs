@@ -49,7 +49,7 @@ const BOOT_UNIT: &str = "byscom-render-backend.service";
 const BOOT_UNIT_FILE: &str = "/usr/lib/systemd/user/byscom-render-backend.service";
 
 fn install_dir() -> PathBuf {
-    // Matches env_path.py / job_files.py's convention for the packaged app.
+    // Matches core/env_path.py / core/job_files.py's convention for the packaged app.
     dirs::data_dir()
         .expect("no XDG data dir")
         .join("byscom-render")

@@ -9,7 +9,7 @@ Service phải chạy trong environment MuseTalk có đủ model và dependency:
 
 ```bash
 cd /home/byscom/Latentsync/rendervideo
-engines/MuseTalk/.venv/bin/python musetalk_stream_api.py --host 127.0.0.1 --port 8091
+engines/MuseTalk/.venv/bin/python musetalk_engine/stream_api.py --host 127.0.0.1 --port 8091
 ```
 
 Process này load model đúng một lần và chỉ cho phép một stream active trên GPU.
@@ -59,8 +59,8 @@ credential hoặc PCM.
 
 ```bash
 python3 -m py_compile \
-  musetalk_streaming/*.py \
-  musetalk_stream_api.py \
+  musetalk_engine/streaming/*.py \
+  musetalk_engine/stream_api.py \
   tests/test_musetalk_streaming.py
 
 python3 -m unittest tests.test_musetalk_streaming -v

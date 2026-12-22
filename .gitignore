@@ -159,3 +159,6 @@ __pycache__/
 .veo-browser.json
 .veo_worker.lock
 /.requirements-installed
+
+# Excel mẫu do backend sinh ra khi tải về (backend/excel.py), không phải mã nguồn
+/template.xlsx

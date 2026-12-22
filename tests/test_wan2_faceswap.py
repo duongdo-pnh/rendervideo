@@ -10,9 +10,9 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-import database as db
+from core import database as db
 import queue_worker
-import tts_db
+from tts import db as tts_db
 from wan2 import faceswap as fs
 
 
@@ -273,7 +273,7 @@ class FaceLockWiringTests(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--face-lock") + 1], want)
 
     def test_render_job_passes_it_on(self):
-        import render_job
+        from core import render_job
 
         argv = ["--engine", "wan2", "--job-id", "5", "--ref-image", "i.png", "--video", "v.mp4",
                 "--output", "o.mp4", "--face-lock", "0"]
@@ -282,14 +282,14 @@ class FaceLockWiringTests(unittest.TestCase):
         self.assertFalse(render.call_args.kwargs["face_lock"])
 
     def test_missing_models_keep_the_wan2_video(self):
-        import render_job
+        from core import render_job
 
         with patch.object(fs, "available", return_value=False), patch.object(fs, "swap_video") as swap:
             render_job._wan2_face_lock(1, "i.png", "/nonexistent/o.mp4", db)
         swap.assert_not_called()
 
     def test_a_failing_swap_never_fails_the_render(self):
-        import render_job
+        from core import render_job
 
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "o.mp4"
@@ -301,7 +301,7 @@ class FaceLockWiringTests(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [out])
 
     def test_reference_without_a_face_is_skipped(self):
-        import render_job
+        from core import render_job
 
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "o.mp4"

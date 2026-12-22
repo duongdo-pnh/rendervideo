@@ -15,8 +15,8 @@ LatentSync, queue job, database job, Google Drive upload, GPU lock và batch API
 
 Các điểm tích hợp hiện có:
 
-- `musetalk_adapter.py` khởi động persistent MuseTalk server và gửi một JSON request qua Unix socket.
-- `musetalk_render_server.py` load model một lần, cache `Avatar` trong RAM, gom các batch request tương thích rồi inference chung.
+- `musetalk_engine/adapter.py` khởi động persistent MuseTalk server và gửi một JSON request qua Unix socket.
+- `musetalk_engine/render_server.py` load model một lần, cache `Avatar` trong RAM, gom các batch request tương thích rồi inference chung.
 - `_infer_group()` hiện giữ toàn bộ decoded frame của mỗi request trong RAM.
 - `_encode_job()` hiện blend toàn bộ frame ra PNG, encode silent MP4 rồi mux audio.
 - Request cũ chưa có trường `type`; vì vậy server phải coi request không có `type` là `batch`.
@@ -33,10 +33,10 @@ Các khoảng trống cần xử lý:
 
 ### 3.1 Ranh giới module
 
-Thêm package `musetalk_streaming/`:
+Thêm package `musetalk_engine/streaming/`:
 
 ```text
-musetalk_streaming/
+musetalk_engine/streaming/
 ├── __init__.py
 ├── models.py          # state, config, packet, metric snapshot
 ├── output.py          # StreamOutput ABC, FFmpeg RTMP implementation
@@ -46,7 +46,7 @@ musetalk_streaming/
 └── api.py             # HTTP API factory/router
 ```
 
-`musetalk_render_server.py` vẫn là process sở hữu model/GPU/avatar. Nó được mở rộng bằng request có `type`:
+`musetalk_engine/render_server.py` vẫn là process sở hữu model/GPU/avatar. Nó được mở rộng bằng request có `type`:
 
 - thiếu `type` hoặc `type=batch`: đường cũ, backward compatible.
 - `type=stream_enqueue`: tạo audio feature, inference theo GPU batch, blend từng frame và gửi ngay cho session output.
@@ -241,7 +241,7 @@ WHIP/WebRTC chỉ bắt đầu sau khi toàn bộ acceptance criteria RTMP đạ
 - Không đổi signature `musetalk_adapter.render(...)`.
 - Adapter batch gửi thêm `"type": "batch"` nhưng server vẫn nhận request legacy không có type.
 - Không sửa schema database trong MVP; job không có `mode` tiếp tục là batch.
-- Không thay đổi `render_job.py` hoặc `queue_worker.py` trừ khi cần truyền rõ `mode=batch`.
+- Không thay đổi `core/render_job.py` hoặc `queue_worker.py` trừ khi cần truyền rõ `mode=batch`.
 - Streaming dùng API/session riêng, không chiếm queue database cũ.
 - Batch encoder cũ được giữ trong giai đoạn đầu để tránh thay đổi chất lượng output.
 

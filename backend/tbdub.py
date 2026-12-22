@@ -5,8 +5,8 @@ whether the engine can run here and lets the UI follow / retry install/setup_tbd
 """
 from fastapi import APIRouter, HTTPException
 
-import tbdub_adapter
-import tbdub_setup
+from tbdub_engine import adapter as tbdub_adapter
+from tbdub_engine import installer as tbdub_setup
 
 from .models import TbdubInfo, Wan2InstallStatus
 

@@ -385,7 +385,7 @@ def push_to_drive(job_id: int):
     """Đưa source vào hàng chờ đẩy Drive (job xong trước khi có tính năng này, hoặc đã bỏ đẩy vì lỗi)."""
     from datetime import datetime
 
-    import google_drive_upload as gdrive
+    from core import google_drive_upload as gdrive
 
     job = _get(job_id)
     out = job.get("output_path")

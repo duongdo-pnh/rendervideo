@@ -16,7 +16,7 @@ def run(command, **kwargs):
 
 def musetalk(video, audio, output):
     os.chdir(ROOT / 'engines/MuseTalk')
-    import musetalk_render_server as server
+    from musetalk_engine import render_server as server
     server._load_runtime()  # Includes DWPose, face detector, Whisper, UNet, VAE and parsing.
     server.AVATARS_DIR_NAME = 'avatars_setup_test'
     import shutil
@@ -44,7 +44,7 @@ def verify():
         for engine in ['latentsync', 'musetalk']:
             output = work / (engine + '.mp4')
             if engine == 'latentsync':
-                run([ROOT / 'venv/bin/python', ROOT / 'render_job.py', '--engine', engine,
+                run([ROOT / 'venv/bin/python', ROOT / 'core' / 'render_job.py', '--engine', engine,
                      '--video', video, '--audio', audio, '--output', output,
                      '--config', 'configs/unet/stage2_512.yaml', '--checkpoint', 'checkpoints/latentsync_unet.pt',
                      '--steps', '2', '--enhance_mouth', '1'], env=env)
@@ -71,7 +71,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.prepare_musetalk:
         os.chdir(ROOT / 'engines/MuseTalk')
-        import musetalk_render_server as server
+        from musetalk_engine import render_server as server
         server._load_runtime()
     elif args.musetalk:
         musetalk(args.video, args.audio, args.output)

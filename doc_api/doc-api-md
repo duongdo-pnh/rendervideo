@@ -41,10 +41,10 @@ Chạy tuần tự ở thư mục gốc `rendervideo`. Cột cuối là việc p
 ### 2.1 Các hàm bridge sẽ gọi
 
 ```bash
-grep -n "def process_excel\|def submit_jobs\|def export_results" excel_import.py
-grep -n "def status_counts\|def results_for_batch\|def save_batch\|def get_batch_excel" tts_db.py
-grep -n "def add_job\|def worker_busy\|^MODELS" database.py
-grep -n "def ensure_folder\|def default_folder_id\|def upload_file\|def drive_enabled" google_drive_upload.py
+grep -n "def process_excel\|def submit_jobs\|def export_results" tts/excel_import.py
+grep -n "def status_counts\|def results_for_batch\|def save_batch\|def get_batch_excel" tts/db.py
+grep -n "def add_job\|def worker_busy\|^MODELS" core/database.py
+grep -n "def ensure_folder\|def default_folder_id\|def upload_file\|def drive_enabled" core/google_drive_upload.py
 ```
 
 Kỳ vọng — chữ ký phải khớp, đặc biệt là tham số:
@@ -78,7 +78,7 @@ sửa lại mục 6 bước 13 cho khớp — bridge phải dựng link đúng t
 
 ```bash
 grep -rn "INSERT INTO jobs" --include="*.py" .
-grep -n 'engine = "musetalk"' database.py
+grep -n 'engine = "musetalk"' core/database.py
 ```
 
 Trên bản đối chiếu:
@@ -86,7 +86,7 @@ Trên bản đối chiếu:
 - `INSERT INTO jobs` xuất hiện **đúng một lần**, trong `add_job`
 - `add_job` có dòng `engine = "musetalk"` ghi đè vô điều kiện, ngay trước INSERT
 
-Nghĩa là **LatentSync không vào hàng chờ được**, dù `render_job.py` cài đặt đầy
+Nghĩa là **LatentSync không vào hàng chờ được**, dù `core/render_job.py` cài đặt đầy
 đủ và `queue_worker` có nhánh xử lý riêng cho nó. Xem mục 8.1.
 
 Nếu bản trên máy render **không có** dòng ghim đó → LatentSync dùng được luôn,
@@ -113,7 +113,7 @@ Thiếu weight thì bridge chạy đúng nhưng render luôn hỏng.
 ### 2.5 Tham số của render_job
 
 ```bash
-python3 render_job.py --help
+python3 core/render_job.py --help
 ```
 
 Kỳ vọng có: `--guidance --steps --seed --enhance_mouth --enhance_region
@@ -452,7 +452,7 @@ for r in rows:
     r["tts_voice"]    = params["voice_id"]
 ```
 
-`submit_jobs` đọc hai khoá này từ dict nên **không cần sửa `excel_import.py`**.
+`submit_jobs` đọc hai khoá này từ dict nên **không cần sửa `tts/excel_import.py`**.
 
 #### Tốc độ đọc — `params.tts_speed` (mới, cần bridge làm thêm)
 
@@ -462,7 +462,7 @@ Người nạp job chọn tốc độ đọc trên dashboard: nút chọn nhanh 
 `TTS_SPEED` mặc định của máy, nên job không chỉnh gì vẫn đọc như cũ).
 
 Hiện rendervideo chỉ có **một** tốc độ chung cho cả máy (`TTS_SPEED` /
-`VBEE_SPEED` / `AUSYNCLAB_SPEED` / `AUTOVOICE_SPEED` trong `tts_config.py`) và
+`VBEE_SPEED` / `AUSYNCLAB_SPEED` / `AUTOVOICE_SPEED` trong `tts/config.py`) và
 `factory.synthesize()` không nhận `speed`. Để mỗi job đọc đúng tốc độ của nó,
 bridge cần:
 
@@ -517,7 +517,7 @@ nên phải gọi `ensure_folder` riêng.
 
 ## 7. Bảng trạng thái của bridge
 
-Tạo trong chính file SQLite mà `database.py` / `tts_db.py` đang dùng:
+Tạo trong chính file SQLite mà `core/database.py` / `tts/db.py` đang dùng:
 
 ```sql
 CREATE TABLE IF NOT EXISTS akali_batches (
@@ -567,7 +567,7 @@ truyền `--engine` xuống, và `config_path`/`checkpoint_path` vốn trỏ che
 LatentSync.
 
 **Trước khi mở**: kiểm tra `checkpoints/latentsync_unet.pt` có trên máy render
-không (mục 2.4), và chạy tay một lần `render_job.py --engine latentsync` với
+không (mục 2.4), và chạy tay một lần `core/render_job.py --engine latentsync` với
 video + audio thật.
 
 Chưa mở thì bridge nhận `engine=latentsync` phải `/fail` với lý do rõ ràng, đừng
@@ -748,12 +748,12 @@ Source bridge không có trong repo này — ai sửa phải làm trên máy ren
 - [ ] `SESSION_SECRET` vẫn là giá trị dev mặc định, `COOKIE_SECURE` vẫn `false`.
 - [ ] `Render L8383` đang bị **tắt** trong tab Phân nhóm — vẫn hỏi việc nhưng
       không được cấp job. Kiểm tra xem có cố ý không.
-- [ ] Share folder Drive nguồn cho service account mà `google_drive_upload.py`
+- [ ] Share folder Drive nguồn cho service account mà `core/google_drive_upload.py`
       trên máy render đang dùng, quyền đọc là đủ.
 
 ### Còn thiếu để bridge chạy trọn vẹn
 
-- Hàm tải folder Drive: `google_drive_upload.py` chỉ có upload. akali có sẵn
+- Hàm tải folder Drive: `core/google_drive_upload.py` chỉ có upload. akali có sẵn
   `worker/drive_client.py` với `download_folder()`, chép sang dùng lại.
 - Model weights trên máy render — xem mục 2.4. Thiếu thì bridge chạy đúng nhưng
   render luôn hỏng.

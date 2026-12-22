@@ -1,5 +1,5 @@
 {
-  "_comment": "TBDub engine as validated on the render machine (2026-12-03). install/setup_tbdub.sh installs exactly this; tbdub_setup.py reads it.",
+  "_comment": "TBDub engine as validated on the render machine (2026-12-03). install/setup_tbdub.sh installs exactly this; tbdub_engine/installer.py reads it.",
   "repo": "https://github.com/TaoLiveAIGC/TBDub",
   "commit": "19e18e4ba8e2a19e6716cb38110ee2de1dae9bb3",
   "python": "3.10.22",

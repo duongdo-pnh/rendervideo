@@ -1,9 +1,9 @@
-"""MuseTalk avatar-cache browse/cleanup endpoints — mirrors web_ui.py's
-"🗄️ Avatar Cache" tab. See avatar_cache.py for the shared LIVE/STALE/TEST logic.
+"""MuseTalk avatar-cache browse/cleanup endpoints — mirrors gradio_ui/web_ui.py's
+"🗄️ Avatar Cache" tab. See musetalk_engine/avatar_cache.py for the shared LIVE/STALE/TEST logic.
 """
 from fastapi import APIRouter, HTTPException
 
-import avatar_cache
+from musetalk_engine import avatar_cache
 from .models import AvatarCacheEntry, ClearStaleResponse, DeletedJobsResponse
 
 router = APIRouter(prefix="/api/avatar-cache", tags=["avatar-cache"])

@@ -8,8 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import akali_bridge as ab
-import database as db
-import tts_db
+from core import database as db
+from tts import db as tts_db
 
 
 class _TempDb(unittest.TestCase):
@@ -35,7 +35,7 @@ class _TempDb(unittest.TestCase):
 
 class ClaimEnginesTests(unittest.TestCase):
     def setUp(self):
-        import tbdub_adapter
+        from tbdub_engine import adapter as tbdub_adapter
 
         # Máy test có thể đã cài TBDub: các test wan2 ở đây coi như máy không có TBDub.
         patcher = patch.object(tbdub_adapter, "unavailable_reason", return_value=("Chưa cài TBDub", ["x"]))
@@ -47,8 +47,8 @@ class ClaimEnginesTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_tbdub_declared_when_installed(self):
-        import tbdub_adapter
-        import wan2_adapter
+        from tbdub_engine import adapter as tbdub_adapter
+        from wan2 import adapter as wan2_adapter
 
         with patch.object(ab.gpu_info, "latentsync_blocked", return_value=False), \
                 patch.object(wan2_adapter, "unavailable_reason", return_value=("Chưa cài", ["x"])):
@@ -58,8 +58,8 @@ class ClaimEnginesTests(unittest.TestCase):
                 self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync"])
 
     def test_wan2_only_when_installed_and_not_installing(self):
-        import wan2_adapter
-        import wan2_setup
+        from wan2 import adapter as wan2_adapter
+        from wan2 import installer as wan2_setup
 
         with patch.object(ab.gpu_info, "latentsync_blocked", return_value=False):
             with patch.object(wan2_adapter, "unavailable_reason", return_value=(None, [])), \
@@ -72,7 +72,7 @@ class ClaimEnginesTests(unittest.TestCase):
                 self.assertEqual(ab._claim_engines(), ["musetalk", "latentsync"])
 
     def test_blocked_latentsync_and_broken_checks_never_break_claim(self):
-        import wan2_adapter
+        from wan2 import adapter as wan2_adapter
 
         with patch.object(ab.gpu_info, "latentsync_blocked", return_value=True), \
                 patch.object(wan2_adapter, "unavailable_reason", side_effect=OSError("boom")):

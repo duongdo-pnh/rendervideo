@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import dashboard_reporter as dr
+from core import dashboard_reporter as dr
 
 
 class DashboardEnabledTests(unittest.TestCase):

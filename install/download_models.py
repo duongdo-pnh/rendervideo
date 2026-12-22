@@ -52,7 +52,7 @@ def main():
     # These libraries prepare their own auxiliary weights as well.
     from latentsync.utils.face_detector import FaceDetector
     FaceDetector()
-    from restore_mouth_gfpgan import get_restorer
+    from latentsync_tools.restore_mouth_gfpgan import get_restorer
     get_restorer()
     print('All LatentSync and MuseTalk model downloads completed.', flush=True)
 

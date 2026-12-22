@@ -1,18 +1,18 @@
-"""MuseTalk livestream control endpoints — proxies musetalk_stream_api.py's own
-HTTP API, same as stream_ui.py's Gradio callbacks do.
+"""MuseTalk livestream control endpoints — proxies musetalk_engine/stream_api.py's own
+HTTP API, same as musetalk_engine/stream_ui.py's Gradio callbacks do.
 
-Reuses stream_ui.py's helpers directly (_ensure_backend, _request,
+Reuses musetalk_engine/stream_ui.py's helpers directly (_ensure_backend, _request,
 _normalize_facebook_avatar, _compose_push_url, _sample_audio_choices) rather
 than re-implementing the same proxy-of-a-proxy logic — those functions have no
 Gradio UI dependency of their own, they only signal errors via gr.Error (a
 ValueError subclass), which this router catches and converts to HTTPException.
 
-Caveat: stream_ui.py has a couple of module-level globals (_CURRENT_PREVIEW_SESSION,
+Caveat: musetalk_engine/stream_ui.py has a couple of module-level globals (_CURRENT_PREVIEW_SESSION,
 _CURRENT_AVATAR_VIDEO) used only as a fallback preview frame before the MuseTalk
-backend itself is ready. Since this FastAPI process and web_ui.py's Gradio process
+backend itself is ready. Since this FastAPI process and gradio_ui/web_ui.py's Gradio process
 each import their own separate copy of that module, those two globals are NOT
 shared across the old and new UI if both are used at once — a session started from
-one won't populate the other's fallback frame. Not an issue once web_ui.py is
+one won't populate the other's fallback frame. Not an issue once gradio_ui/web_ui.py is
 retired (Phase 3); until then, prefer starting/watching a given stream from one UI.
 """
 from pathlib import Path
@@ -21,8 +21,8 @@ import gradio as gr
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
-import job_files
-import stream_ui
+from core import job_files
+from musetalk_engine import stream_ui
 
 from .models import LivestreamEnqueueResponse, LivestreamEnqueueSampleRequest, SampleAudioChoice
 
@@ -49,7 +49,7 @@ def server_status():
 
 @router.post("/server/start", response_model=dict)
 def server_start():
-    """Manual warm-up: musetalk_stream_api.py otherwise only auto-starts lazily
+    """Manual warm-up: musetalk_engine/stream_api.py otherwise only auto-starts lazily
     the first time a stream session is started, which makes that first
     'Bắt đầu stream' click wait for it (up to 3 minutes) — this lets it be
     started ahead of time instead."""
@@ -79,8 +79,8 @@ async def start_stream(
     avatar_max_seconds: float = Form(0),
 ):
     """Starts avatar prep (may take up to ~40 min for a fresh clip) and returns
-    immediately — musetalk_stream_api.py preps in its own background thread.
-    Poll GET /{session_id}/status same as stream_ui.py's start_stream() generator
+    immediately — musetalk_engine/stream_api.py preps in its own background thread.
+    Poll GET /{session_id}/status same as musetalk_engine/stream_ui.py's start_stream() generator
     does internally."""
     session_id = session_id.strip()
     if not session_id:
@@ -136,7 +136,7 @@ def stream_status(session_id: str):
 
 @router.get("/{session_id}/preview.jpg")
 def stream_preview(session_id: str):
-    """Live frame from musetalk_stream_api.py if the stream is up, else a still
+    """Live frame from musetalk_engine/stream_api.py if the stream is up, else a still
     frame from the avatar video itself (mirrors stream_ui.preview_stream())."""
     import urllib.error
     import urllib.request

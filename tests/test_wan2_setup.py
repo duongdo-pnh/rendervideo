@@ -1,4 +1,4 @@
-"""Automatic Wan2 install after an update (wan2_setup.py, install/setup_wan2.sh)."""
+"""Automatic Wan2 install after an update (wan2/installer.py, install/setup_wan2.sh)."""
 import fcntl
 import json
 import os
@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import wan2_setup as fs
-import gpu_info
+from wan2 import installer as fs
+from core import gpu_info
 
 
 class _TempLogs(unittest.TestCase):

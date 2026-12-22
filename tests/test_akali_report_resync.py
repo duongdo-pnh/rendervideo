@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import akali_bridge as ab
-import database as db
-import tts_db
+from core import database as db
+from tts import db as tts_db
 
 
 class _DbCase(unittest.TestCase):

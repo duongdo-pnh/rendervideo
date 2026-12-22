@@ -9,13 +9,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import database as db
-import job_files
-import musetalk_adapter
+from core import database as db
+from core import job_files
+from musetalk_engine import adapter as musetalk_adapter
 import queue_worker
-import render_limits as rl
-import tts_db
-import wan2_adapter
+from core import render_limits as rl
+from tts import db as tts_db
+from wan2 import adapter as wan2_adapter
 
 
 class ComputeLimitTests(unittest.TestCase):

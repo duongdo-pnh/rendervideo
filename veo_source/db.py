@@ -12,13 +12,13 @@ Trạng thái veo_jobs:
 import json
 import sqlite3
 
-from database import DB_PATH
+from core.database import DB_PATH
 
 from . import prompts
 
 ACTIVE = ("running", "assembling")
 
-# Đẩy source lên Google Drive (veo_worker.drive_upload_loop), như job render (database.py): xong job thì vào
+# Đẩy source lên Google Drive (veo_worker.drive_upload_loop), như job render (core/database.py): xong job thì vào
 # hàng chờ, đẩy LẦN LƯỢT; hỏng thì hẹn thử lại. Ghép lại -> đẩy lại bản mới.
 EXTRA_COLUMNS = {
     # Job lỗi: máy khác chạy lại có thể được không (bridge akali gửi /fail retryable). 0 = lỗi do ảnh/prompt
