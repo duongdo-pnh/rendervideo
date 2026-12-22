@@ -51,16 +51,21 @@ WORKER_LOCK_PATH = ROOT / ".queue_worker.lock"
 POLL_SECONDS = 5            # idle poll interval when the queue is empty
 BACKUP_INTERVAL = 6 * 3600  # SQLite backup cadence
 BACKUP_KEEP = 8             # keep this many most-recent backups
-RENDER_CLEANUP_INTERVAL = 24 * 3600  # how often to sweep for stale renders
-RENDER_RETENTION_DAYS = 3            # delete 'done' output video this long after finished_at
-UPLOAD_RETENTION_DAYS = 3            # delete a finished job's uploaded input this long after finished_at
+RENDER_CLEANUP_INTERVAL = 6 * 3600   # how often to sweep for stale renders (a 1-day limit stays ~1 day)
+RENDER_RETENTION_DAYS = 2            # delete 'done' output video this long after finished_at
+UPLOAD_RETENTION_DAYS = 2            # delete a finished job's uploaded input this long after finished_at
+TTS_AUDIO_DIR = job_files.UPLOADS_DIR / "tts"  # voices tts_worker makes (excel_import.TTS_AUDIO_DIR)
+TTS_AUDIO_RETENTION_DAYS = 2         # delete a generated voice this long after it was made
+TBDUB_AUDIO_CACHE_DIR = (Path(os.environ["TBDUB_CACHE_DIR"]).expanduser() if os.environ.get("TBDUB_CACHE_DIR")
+                         else Path.home() / ".cache" / "tbdub" / "audio")  # TBDub's own hubert-feature cache
+TBDUB_AUDIO_CACHE_RETENTION_DAYS = 1  # (audio_processor.py); outside the app dir, grows ~100 MB a job
 MUSETALK_AVATARS_VIDEO_DIR = ROOT / "engines" / "MuseTalk" / "results" / "v15" / "avatars_video"
 MUSETALK_CACHE_RETENTION_DAYS = 2    # delete a video-render avatar cache this long after last use
 OS_DOWNLOADS_DIR = Path.home() / "Downloads"  # the OS's general Downloads folder — NOT
-OS_DOWNLOADS_RETENTION_DAYS = 5               # DOWNLOADS_DIR/Desktop-Renders above; nothing
+OS_DOWNLOADS_RETENTION_DAYS = 2               # DOWNLOADS_DIR/Desktop-Renders above; nothing
                                                # here is tracked by the render queue's own DB
 TRASH_DIR = Path.home() / ".local" / "share" / "Trash"  # freedesktop.org trash — where a
-TRASH_RETENTION_DAYS = 5                                # GUI file manager delete lands, not
+TRASH_RETENTION_DAYS = 2                                # GUI file manager delete lands, not
                                                          # a real delete; also not app-tracked
 GPU_MIN_FREE_MB = 2048      # require at least this much free VRAM before claiming a job
 GPU_WAIT_SECONDS = 30       # back-off when the GPU is unhealthy/busy
@@ -381,6 +386,60 @@ def cleanup_old_uploads():
         removed += 1
     if removed:
         _log(f"cleanup: removed {removed} job upload(s) older than {UPLOAD_RETENTION_DAYS} days")
+
+
+def cleanup_old_tts_audio():
+    """Xóa giọng đọc TTS (uploads/tts/*.wav) tạo ra quá TTS_AUDIO_RETENTION_DAYS ngày.
+
+    cleanup_old_uploads() cố ý bỏ qua uploads/tts (nhiều job có thể dùng chung thư
+    mục này) nên trước giờ các file giọng không bao giờ bị dọn. Tính theo mtime của
+    file, nhưng giữ lại giọng của job render còn 'queued'/'rendering' — job đó vẫn
+    cần file để render. Render lại một job cũ sau hạn này sẽ báo thiếu file giọng."""
+    if not TTS_AUDIO_DIR.is_dir():
+        return
+    cutoff = time.time() - TTS_AUDIO_RETENTION_DAYS * 86400
+    in_use = set()
+    for path in db.active_audio_paths():
+        try:
+            in_use.add(Path(path).resolve())
+        except (OSError, ValueError):
+            pass
+    removed = 0
+    for entry in TTS_AUDIO_DIR.iterdir():
+        try:
+            if not entry.is_file() or entry.stat().st_mtime >= cutoff or entry.resolve() in in_use:
+                continue
+            entry.unlink()
+            removed += 1
+        except OSError as e:
+            _log(f"cleanup: failed to remove tts audio {entry.name}: {e}")
+    if removed:
+        _log(f"cleanup: removed {removed} tts audio file(s) older than {TTS_AUDIO_RETENTION_DAYS} days")
+
+
+def cleanup_old_tbdub_audio_cache():
+    """Xóa cache đặc trưng audio của TBDub (~/.cache/tbdub/audio/*.npy) quá
+    TBDUB_AUDIO_CACHE_RETENTION_DAYS ngày theo mtime.
+
+    TBDub tự tạo cache này ngoài thư mục app; khóa cache gồm đường dẫn + size + mtime
+    của file audio nên gần như không job nào dùng lại cache của job khác, chỉ phình
+    đĩa. Xóa luôn an toàn: thiếu file (kể cả bị xóa ngay lúc đang đọc — OSError) thì
+    TBDub tự tính lại. Chỉ xóa *.npy ở thư mục này, không đụng gì khác."""
+    if not TBDUB_AUDIO_CACHE_DIR.is_dir():
+        return
+    cutoff = time.time() - TBDUB_AUDIO_CACHE_RETENTION_DAYS * 86400
+    removed = 0
+    for entry in TBDUB_AUDIO_CACHE_DIR.glob("*.npy"):
+        try:
+            if not entry.is_file() or entry.stat().st_mtime >= cutoff:
+                continue
+            entry.unlink()
+            removed += 1
+        except OSError as e:
+            _log(f"cleanup: failed to remove tbdub audio cache {entry.name}: {e}")
+    if removed:
+        _log(f"cleanup: removed {removed} tbdub audio cache file(s) older than "
+             f"{TBDUB_AUDIO_CACHE_RETENTION_DAYS} day(s)")
 
 
 def cleanup_old_musetalk_avatar_cache():
@@ -826,6 +885,8 @@ def main():
             if time.time() - last_cleanup >= RENDER_CLEANUP_INTERVAL:
                 cleanup_old_renders()
                 cleanup_old_uploads()
+                cleanup_old_tts_audio()
+                cleanup_old_tbdub_audio_cache()
                 cleanup_old_musetalk_avatar_cache()
                 cleanup_old_os_downloads()
                 cleanup_old_trash()

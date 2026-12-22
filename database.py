@@ -789,6 +789,17 @@ def list_stale_upload_jobs(older_than_days):
         return [dict(r) for r in rows]
 
 
+def active_audio_paths():
+    """audio_path của job còn 'queued'/'rendering' — file giọng chúng vẫn cần để render
+    (queue_worker.cleanup_old_tts_audio không được xóa)."""
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT audio_path FROM jobs WHERE status IN ('queued','rendering') "
+            "AND audio_path IS NOT NULL AND audio_path != ''"
+        ).fetchall()
+        return [r[0] for r in rows]
+
+
 def clear_output_path(job_id):
     """Gỡ tham chiếu output_path sau khi file đã bị dọn khỏi đĩa — job vẫn giữ 'done',
     chỉ không còn trỏ tới file không còn tồn tại."""
