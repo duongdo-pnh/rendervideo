@@ -2,7 +2,7 @@
 
 queue_worker.py spawns this as a subprocess so a CUDA OOM / segfault / pipeline crash
 kills only this process, never the long-running worker. It mirrors process_video() in
-gradio_ui/gradio_app.py (downscale -> prepare_carrier -> diffusion -> optional GFPGAN mouth) but
+LatentSync's gradio_app.py (downscale -> prepare_carrier -> diffusion -> optional GFPGAN mouth) but
 imports NO gradio, so it runs in a clean subprocess.
 
 Exit 0 = success and the output file exists at --output. Any non-zero exit = failure;
@@ -64,7 +64,7 @@ def gpu_lock():
         finally:
             fcntl.flock(lf, fcntl.LOCK_UN)
 
-# Autotune cuDNN for the fixed diffusion chunk shape (matches gradio_ui/gradio_app.py).
+# Autotune cuDNN for the fixed diffusion chunk shape (matches LatentSync's gradio_app.py).
 torch.backends.cudnn.benchmark = True
 
 from latentsync_tools.extend_video import prepare_carrier
@@ -75,7 +75,7 @@ OUT_RES = {"Gốc": None, "1080": 1080, "720": 720, "480 Nhanh": 480}
 
 def _maybe_downscale(video_path, target_short, work_dir):
     """Downscale input to target shorter-side (output res == input res in LatentSync).
-    No-op if already <= target. Copied from gradio_ui/gradio_app.py:_maybe_downscale."""
+    No-op if already <= target. Copied from LatentSync's gradio_app.py:_maybe_downscale."""
     if not target_short:
         return video_path
     cap = cv2.VideoCapture(video_path)

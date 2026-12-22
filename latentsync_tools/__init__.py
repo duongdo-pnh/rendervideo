@@ -1,2 +1,2 @@
-"""Công cụ quanh LatentSync: kéo dài video, hậu kỳ miệng (màu, GFPGAN), và các script
-avatar cache dùng tay (precompute_avatar -> render_with_cache / batch_render -> merge_clips)."""
+"""Hậu kỳ quanh LatentSync mà core/render_job.py dùng: kéo dài video cho đủ audio (extend_video),
+chỉnh màu miệng (color_correct_mouth) và làm nét miệng bằng GFPGAN (restore_mouth_gfpgan)."""

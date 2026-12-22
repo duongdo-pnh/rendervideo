@@ -1,7 +1,7 @@
 """FastAPI backend for the render queue — replaces Gradio's built-in server.
 
 Desktop-app model: this binds to 127.0.0.1 only (see run.py), no LAN/external
-exposure needed. gradio_ui/web_ui.py keeps running on its own port in parallel until the
+exposure needed. the old Gradio web_ui.py keeps running on its own port in parallel until the
 new frontend (Phase 2) reaches feature parity — this is additive, not a cutover.
 """
 import asyncio

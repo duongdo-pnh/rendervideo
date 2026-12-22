@@ -1,6 +1,6 @@
 """Excel batch import + TTS queue endpoints.
 
-Mirrors gradio_ui/web_ui.py's "📥 Import Excel" tab (preview_excel/submit_excel/
+Mirrors the old Gradio web_ui.py's "📥 Import Excel" tab (preview_excel/submit_excel/
 export_excel_results) and its "Trạng thái TTS" section (tts_status_md/
 requeue_dead_letter) — same underlying tts/excel_import.py/tts_db.py calls, JSON in
 and out instead of Gradio's gr.update() tuples.

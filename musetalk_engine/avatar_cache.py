@@ -7,9 +7,9 @@ here. The batch video-render cache (musetalk_engine/render_server.py, results/v1
 avatars_video) doesn't need this: it expires on a fixed 3-day timer instead,
 see queue_worker.py's cleanup_old_musetalk_avatar_cache().
 
-Both gradio_ui/web_ui.py's "🗄️ Avatar Cache" tab and the FastAPI backend need the same
+Both the old Gradio web_ui.py's "🗄️ Avatar Cache" tab and the FastAPI backend need the same
 LIVE/STALE/TEST classification — see list_entries()'s docstring for what that
-means. Structured as plain dicts here; gradio_ui/web_ui.py formats them into Gradio
+means. Structured as plain dicts here; the old Gradio web_ui.py formats them into Gradio
 Dataframe rows, the API serializes them straight to JSON.
 """
 import hashlib

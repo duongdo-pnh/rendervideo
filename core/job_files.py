@@ -1,6 +1,6 @@
 """Shared upload-storage helpers for the render queue.
 
-Gradio's gradio_ui/web_ui.py and the FastAPI backend both need jobs to land in the exact
+Gradio's the old Gradio web_ui.py and the FastAPI backend both need jobs to land in the exact
 same place on disk (queue_worker.py reads paths straight out of the DB, it
 doesn't care which UI created the job) and to clean up the same way.
 """

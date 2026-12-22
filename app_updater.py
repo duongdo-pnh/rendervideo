@@ -505,8 +505,18 @@ OBSOLETE_FILES = (
     "inference.sh", "GOOGLE_DRIVE_SETUP.md", "cog.yaml", "predict.py", "test_gpu.py",
     "train_syncnet.sh", "train_unet.sh", "data_processing_pipeline.sh", "inference_thl.sh",
     "scripts/train_syncnet.py", "scripts/train_unet.py",
+    # Bỏ hẳn (không còn ai dùng): demo LatentSync, công cụ avatar cache chạy tay, mã training.
+    "scripts/inference.sh", "configs/unet/stage1.yaml", "configs/unet/stage1_512.yaml",
+    "configs/unet/stage2_efficient.yaml", "latentsync/models/stable_syncnet.py",
+    "latentsync/models/wav2lip_syncnet.py", "latentsync/utils/av_reader.py", "latentsync/utils/audio.py",
+    "latentsync_tools/precompute_avatar.py", "latentsync_tools/render_with_cache.py",
+    "latentsync_tools/batch_render.py", "latentsync_tools/merge_clips.py",
+    "latentsync_tools/avatar_cache_lib.py", "latentsync_tools/postprocess_mouth.py",
+    "assets/demo2_audio.wav", "assets/demo2_video.mp4", "assets/demo3_audio.wav", "assets/demo3_video.mp4",
+    "assets/thl.PNG", "assets/thl2_trimmed.mp4", "assets/thl_trimmed.wav",
 )
-OBSOLETE_DIRS = ("musetalk_streaming",)
+OBSOLETE_DIRS = ("musetalk_streaming", "eval", "gradio_ui", "systemd", "latentsync/data", "latentsync/trepa",
+                 "configs/syncnet")
 
 
 def remove_obsolete_files(root=None):

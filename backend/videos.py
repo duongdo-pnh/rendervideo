@@ -1,5 +1,5 @@
 """Rendered-video browse/preview/delete endpoints — reads Desktop/Renders directly
-off disk, same source of truth gradio_ui/web_ui.py's "📺 Video đã render" tab uses.
+off disk, same source of truth the old Gradio web_ui.py's "📺 Video đã render" tab uses.
 """
 from urllib.parse import quote
 

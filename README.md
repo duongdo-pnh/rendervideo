@@ -23,7 +23,7 @@ venv/bin/python -m unittest tests.test_wan2   # chạy test theo module
 
 Nếu chạy bản dev trên máy đang có app thật, phải đặt `BACKEND_PORT` khác 8000 và dùng `jobs.db` riêng.
 
-Chạy một module trong package bằng `-m` từ gốc repo, ví dụ `venv/bin/python -m latentsync_tools.precompute_avatar …`. Gọi theo đường dẫn (`python core/render_job.py …`) cũng chạy được.
+Chạy một module trong package bằng `-m` từ gốc repo, ví dụ `venv/bin/python -m core.google_drive_upload --check`. Gọi theo đường dẫn (`python core/render_job.py …`) cũng chạy được.
 
 ## Cấu trúc
 
@@ -40,10 +40,9 @@ musetalk_engine/    engine MuseTalk (render server, livestream)
 tbdub_engine/       engine TBDub
 latentsync/         mã model LatentSync          ┐
 configs/  scripts/  cấu hình và inference        ├ engine LatentSync
-latentsync_tools/   hậu kỳ và avatar cache       ┘
-gradio_ui/          giao diện Gradio cũ
+latentsync_tools/   hậu kỳ miệng, kéo dài video  ┘
 install/            bộ cài môi trường, model, engine
-tests/  docs/  doc_api/  eval/  systemd/  assets/
+tests/  docs/  doc_api/  assets/ (video/audio mẫu cho kiểm tra sau cài)
 ```
 
 ### Ở gốc: 5 tiến trình chạy chính
@@ -67,8 +66,7 @@ Các file này phải nằm ở gốc, không dời đi, không đổi tên. Upd
 | `musetalk_engine/` | `adapter.py` (hàng đợi ↔ server), `render_server.py` (chạy trong venv MuseTalk), `stream_api.py` + `streaming/` + `stream_ui.py` (livestream), `avatar_cache.py` |
 | `tbdub_engine/` | `adapter.py`, `installer.py` (tự cài engine); `tbdub_fast.py`, `tbdub_mp_worker.py` chạy trong venv TBDub |
 | `wan2/` | `adapter.py`, `installer.py`, `plate_key.py` chạy ở venv chính; `render_server.py` và phần còn lại chạy trong venv Wan2 |
-| `latentsync_tools/` | Hậu kỳ: `extend_video.py`, `color_correct_mouth.py`, `restore_mouth_gfpgan.py`, `postprocess_mouth.py`. Avatar cache chạy tay: `precompute_avatar.py` → `render_with_cache.py` / `batch_render.py` → `merge_clips.py` |
-| `gradio_ui/` | `web_ui.py` (giao diện Gradio cũ, unit `systemd/latentsync-web.service`), `gradio_app.py` (demo LatentSync) |
+| `latentsync_tools/` | `extend_video.py` (kéo dài video cho đủ audio), `color_correct_mouth.py`, `restore_mouth_gfpgan.py` (hậu kỳ miệng) |
 | `backend/` | Mỗi file một nhóm endpoint: `jobs`, `excel`, `veo`, `engines`, `tbdub`, `livestream`, `drive`, `update`… |
 
 **Tạo lúc chạy, không đưa vào git.** `venv/`, `checkpoints/`, `engines/`, `jobs.db*`, `uploads/`, `work/`, `logs/`, `backups/`, `wan2_cache/`, `.env`, các file khoá `.*.lock`.

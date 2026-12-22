@@ -1,4 +1,4 @@
-"""TTS provider configuration endpoints — mirrors gradio_ui/web_ui.py's "⚙️ Cấu hình TTS" tab.
+"""TTS provider configuration endpoints — mirrors the old Gradio web_ui.py's "⚙️ Cấu hình TTS" tab.
 
 tts/config.py is already Gradio-independent (reads/writes .env directly), so
 this is a thin wrapper, same pattern as excel.py's /api/tts/* status endpoints.
@@ -31,7 +31,7 @@ def schema():
         provider_fields={p: [list(f) for f in fields] for p, fields in tts_config.PROVIDER_FIELDS.items()},
         provider_labels=tts_config.PROVIDER_LABELS,
         # 4 giọng cố định mỗi provider, không cần credentials/kết nối mạng —
-        # mirrors gradio_ui/web_ui.py's static VbeeTTS.CURATED_VOICES / AusynclabTTS.CURATED_VOICES dropdowns.
+        # mirrors the old Gradio web_ui.py's static VbeeTTS.CURATED_VOICES / AusynclabTTS.CURATED_VOICES dropdowns.
         curated_voices={
             "vbee": [VoiceChoice(label=label, value=value) for label, value in VbeeTTS.CURATED_VOICES],
             "ausynclab": [VoiceChoice(label=label, value=value) for label, value in AusynclabTTS.CURATED_VOICES],

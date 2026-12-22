@@ -2,7 +2,7 @@
 
 The output filename encodes product + intent so the live system can auto-match
 video <-> product on import: "<product>__<INTENT>" (or just "<product>" for an
-intro video). Both gradio_ui/web_ui.py (Gradio) and the FastAPI backend need the exact
+intro video). Both the old Gradio web_ui.py (Gradio) and the FastAPI backend need the exact
 same naming so a job submitted through either UI matches the same way.
 """
 import re

@@ -9,10 +9,10 @@ ValueError subclass), which this router catches and converts to HTTPException.
 
 Caveat: musetalk_engine/stream_ui.py has a couple of module-level globals (_CURRENT_PREVIEW_SESSION,
 _CURRENT_AVATAR_VIDEO) used only as a fallback preview frame before the MuseTalk
-backend itself is ready. Since this FastAPI process and gradio_ui/web_ui.py's Gradio process
+backend itself is ready. Since this FastAPI process and the old Gradio web_ui.py's Gradio process
 each import their own separate copy of that module, those two globals are NOT
 shared across the old and new UI if both are used at once — a session started from
-one won't populate the other's fallback frame. Not an issue once gradio_ui/web_ui.py is
+one won't populate the other's fallback frame. Not an issue once the old Gradio web_ui.py is
 retired (Phase 3); until then, prefer starting/watching a given stream from one UI.
 """
 from pathlib import Path

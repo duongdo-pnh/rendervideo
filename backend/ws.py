@@ -1,4 +1,4 @@
-"""WebSocket push for live queue status — replaces gradio_ui/web_ui.py's gr.Timer(10) polling.
+"""WebSocket push for live queue status — replaces the old Gradio web_ui.py's gr.Timer(10) polling.
 
 One server-side poll loop feeds every connected client, instead of each browser
 tab polling the DB independently on its own timer.

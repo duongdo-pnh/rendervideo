@@ -3,7 +3,7 @@
 Reads straight off disk rather than the jobs DB — a rendered video survives
 its job record being deleted from the queue (see core/database.py's delete_job
 docstring), so the source of truth for "what videos exist" is the filesystem,
-not a table. Both gradio_ui/web_ui.py and the FastAPI backend need identical listing/
+not a table. Both the old Gradio web_ui.py and the FastAPI backend need identical listing/
 delete behavior.
 """
 from datetime import datetime
@@ -53,7 +53,7 @@ class VideoNotFound(Exception):
 
 def delete_video(name: str) -> None:
     """Permanently delete a rendered video by name (filename stem). Disk only —
-    never touches the jobs DB (see gradio_ui/web_ui.py's do_delete_job for the job-record
+    never touches the jobs DB (see the old Gradio web_ui.py's do_delete_job for the job-record
     delete path, which intentionally keeps the video)."""
     path = video_choices().get(name)
     if not path or not Path(path).is_file():

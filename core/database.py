@@ -1,4 +1,4 @@
-"""SQLite job store shared by gradio_ui/web_ui.py (producer) and queue_worker.py (consumer).
+"""SQLite job store shared by the old Gradio web_ui.py (producer) and queue_worker.py (consumer).
 
 WAL mode + busy_timeout lets the web UI read while the worker writes. The only
 contended operation is claim_next_job(), which MUST be atomic so two workers
@@ -21,7 +21,7 @@ DB_PATH = Path(__file__).parents[1] / "jobs.db"
 RENDERS_DIR = Path.home() / "Desktop" / "Renders"
 
 # Maps the user's model choice (256/512) -> (config, checkpoint). Kept in sync with
-# the MODELS dict in gradio_ui/gradio_app.py. We persist the resolved paths per job so a later
+# the MODELS dict in LatentSync's gradio_app.py. We persist the resolved paths per job so a later
 # config change never retroactively rewrites what an already-queued job renders with.
 MODELS = {
     "512": ("configs/unet/stage2_512.yaml", "checkpoints/latentsync_unet.pt"),

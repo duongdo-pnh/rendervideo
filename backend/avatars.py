@@ -1,4 +1,4 @@
-"""MuseTalk avatar-cache browse/cleanup endpoints — mirrors gradio_ui/web_ui.py's
+"""MuseTalk avatar-cache browse/cleanup endpoints — mirrors the old Gradio web_ui.py's
 "🗄️ Avatar Cache" tab. See musetalk_engine/avatar_cache.py for the shared LIVE/STALE/TEST logic.
 """
 from fastapi import APIRouter, HTTPException

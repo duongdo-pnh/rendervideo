@@ -7,7 +7,7 @@ Flow:
      render stays SEQUENTIAL (single GPU) — queue_worker.py already serializes that.
 
 Lives at repo ROOT (not inside the latentsync package) so it can `import database as db`
-exactly like gradio_ui/web_ui.py / queue_worker.py do.
+exactly like the old Gradio web_ui.py / queue_worker.py do.
 
 Render config for Excel jobs is fixed to the UI default: model 256 + GFPGAN (mouth).
 Output naming keeps the existing convention "<base>__<INTENT>" so Relive Studio still
@@ -91,7 +91,7 @@ def _voice_options():
         return []
 
 # Intent codes the downstream/Relive system matches on — MUST stay in sync with
-# INTENT_CHOICES in gradio_ui/web_ui.py ("Mã PHẢI trùng intents bên hệ live (ASK_*)").
+# INTENT_CHOICES in the old Gradio web_ui.py ("Mã PHẢI trùng intents bên hệ live (ASK_*)").
 # video_type maps to one of these; "gioi_thieu"/intro -> None (video giới thiệu, không __INTENT).
 INTENT_MAP = {
     "gioi_thieu": None, "gioithieu": None, "intro": None, "gt": None,
