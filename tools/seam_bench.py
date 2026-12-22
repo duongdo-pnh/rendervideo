@@ -18,7 +18,9 @@ Lệnh:
   freeze --db <bản sao jobs.db>          ghi tests/veo_bench/manifest.json (clip, keep, settings, target, bộ cặp)
   check                                  kiểm tra file trong manifest còn đúng sha1, các bộ cặp đều tìm được clip
   measure --job N [--video V] [--plan P] [--align] [--raw] [--no-faces] --out DIR    đo một video -> DIR/job_N.json
-  run [--jobs 37,38] [--videos DIR] [--plans DIR] --out DIR     đo các job bench rồi tổng hợp -> DIR/bench.json
+  run [--jobs 37,38] [--videos DIR] [--plans DIR] [--align] --out DIR    đo các job bench rồi tổng hợp -> DIR/bench.json
+  render --db <bản sao jobs.db> [--jobs ..] [--compare] --out DIR     dựng lại từ clip thô bằng plan (render_plan)
+                                         -> DIR/job_N.mp4, plan_N.json, render_N.json (--compare: băm từng khung)
   aggregate --out DIR                    chỉ tổng hợp lại từ DIR/job_*.json
   calibrate --out DIR [--write-ext]      tính lại ngưỡng tự nhiên từ DIR/job_*.json, so với baseline
   contact --out DIR                      seams_contact.mp4: mỗi mối nối ±1 s có nhãn, để duyệt bằng mắt
@@ -333,6 +335,21 @@ def from_plan(plan, files, n):
     return labels, srcidx, bounds, bridges
 
 
+def _agreement(a_labels, a_src, labels, srcidx, a_bounds, bounds, bridges):
+    """So bộ khớp với frame_map. agree (cũ) bắt khung bắc cầu thuộc clip trước; khung bắc cầu là hình giữa hai
+    clip nên ở đây tính khớp khi bộ khớp gán nó cho clip trước hoặc clip sau. Mối nối: biên bộ khớp phải đúng out
+    của plan, hoặc nằm trong đoạn bắc cầu [out-J, out]."""
+    bridge = srcidx < 0
+    real = ~bridge
+    ok = np.where(bridge, (a_labels == labels) | (a_labels == labels + 1),
+                  (a_labels == labels) & (a_src == srcidx))
+    seam_ok = [bool(b - J <= a <= b) for a, b, J in zip(a_bounds, bounds, bridges)]
+    return {"agree_frames": _r(float(ok.mean()), 4),
+            "agree_real": _r(float(ok[real].mean()), 4) if real.any() else None,
+            "mismatch_real": [int(t) for t in np.where(real & ~ok)[0]],
+            "bounds_plan": [int(b) for b in bounds], "bounds_ok": seam_ok}
+
+
 def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True):
     """Đo một video. nd=None: giữ số chưa làm tròn (để so với measure.py tới 1e-6). faces: chấm ghost bằng
     face_id (ArcFace CPU) khi có model."""
@@ -369,6 +386,7 @@ def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True)
         source = "plan"
         if aligned:
             aligned["agree"] = _r(float(np.mean((a_labels == labels) & ((a_src == srcidx) | (srcidx < 0)))), 4)
+            aligned.update(_agreement(a_labels, a_src, labels, srcidx, a_bounds, bounds, bridges))
         clip_len = [int(srcidx[labels == k].max()) + 1 if (labels == k).any() else 0 for k in range(K)]
         msim = None
     else:
@@ -439,6 +457,86 @@ def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True)
     for s in out["seams"]:
         s.update(extra(s, series))
     return out
+
+
+# ---------------------------------------------------------------- dựng lại từ clip thô
+
+def load_job(db, job_id):
+    """Một job từ BẢN SAO jobs.db (mở chỉ đọc), dạng dict như veo_source.db trả cho worker."""
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        r = con.execute("select * from veo_jobs where id = ?", (job_id,)).fetchone()
+    finally:
+        con.close()
+    if r is None:
+        raise SystemExit(f"không có job {job_id} trong {db}")
+    job = dict(r)
+    for k in ("settings", "clips", "options"):
+        job[k] = json.loads(job[k]) if job.get(k) else ({} if k != "clips" else [])
+    return job
+
+
+def job_parts(job):
+    """parts đúng như veo_worker.assemble_job dựng (nhánh không smart_seams), TRƯỚC tune_seams/advisor. Chỉ đọc:
+    _ramps ghi lại ảnh nối nếu thiếu nên thiếu là dừng, không để nó ghi vào uploads."""
+    import veo_worker as w
+    from veo_source import continuation
+    use = [c for c in job["clips"] if c.get("use", True)]
+    paths = [VEO / str(job["id"]) / "clips" / c["file"] for c in use]
+    missing = [p.name for p in paths if not continuation.anchor(p).exists()]
+    if missing:
+        raise SystemExit(f"job {job['id']}: thiếu ảnh nối {missing}")
+    mode = job["settings"].get("mode")
+    if mode == "continuation":
+        return [(path, c["qa"]["keep_frames"],
+                 *((w._ramps(path, c, job)[0], None) if i == len(use) - 1 else
+                   w._ramps(path, c, job) if use[i + 1].get("prepared") else (None, None)),
+                 w._start_ramp(path, c, job) if i else None,
+                 w._join_for(c) if i else 0)
+                for i, (path, c) in enumerate(zip(paths, use))]
+    if mode in ("original", "loop"):
+        join = w.LOOP_JOIN_FRAMES if mode == "loop" else w.JOIN_FRAMES
+        return [(path, c["qa"]["keep_frames"], w._ramps(path, c, job)[0], None,
+                 w._start_ramp(path, c, job, default=job["image_path"]), join)   # như render(join_frames=join)
+                for path, c in zip(paths, use)]
+    raise SystemExit(f"job {job['id']}: chưa dựng lại được mode {mode}")
+
+
+def _frame_hashes(frames):
+    return [hashlib.sha1(f.tobytes()).hexdigest() for f in frames]
+
+
+def render_job(db, job_id, out, man, compare=False):
+    """Dựng lại job từ clip thô bằng null plan (bước 2): out/job_N.mp4, out/plan_N.json, out/render_N.json.
+    compare: băm từng khung plan_frames, render._frames hôm nay (tắt chuyển chi tiết) và _frames nguyên bản."""
+    from unittest.mock import patch
+    from veo_source import joins, render
+    _cv2()
+    job = load_job(db, job_id)
+    parts = job_parts(job)
+    plan = joins.null_plan(parts, target=man["jobs"][str(job_id)].get("target_frames"))
+    _write(out / f"plan_{job_id}.json", plan.to_json())
+    info = render.render_plan(plan, out / f"job_{job_id}.mp4", job["settings"])
+    info.pop("plan")
+    res = {"job": job_id, "info": info, "video_sha1": sha1(out / f"job_{job_id}.mp4")}
+    if compare:
+        w, h = info["width"], info["height"]
+        new = _frame_hashes(render.plan_frames(plan, w, h, job["settings"].get("clean_logo")))
+        detail = render.detail_levels(parts) if len(parts) > 1 else []
+        with patch.object(render, "HANDOFF_JOIN_MAX", 0):
+            off = _frame_hashes(render._frames(parts, w, h, job["settings"].get("clean_logo"),
+                                               {"cleaned_frames": 0}, detail=detail))
+        stats = {"cleaned_frames": 0}
+        now = _frame_hashes(render._frames(parts, w, h, job["settings"].get("clean_logo"), stats, detail=detail))
+        # khác độ dài: khung thừa/thiếu cũng tính là khác
+        diff = lambda x: ([k for k, (a, b) in enumerate(zip(new, x)) if a != b]  # noqa: E731
+                          + list(range(min(len(new), len(x)), max(len(new), len(x)))))
+        res["compare"] = {"frames": len(new), "legacy_frames": len(off), "frame_count": render._frame_count(parts),
+                          "differ_vs_no_handoff": diff(off), "differ_vs_current": diff(now),
+                          "current_handoff_seams": stats.get("handoff", 0),
+                          "plan_frames_sha1": hashlib.sha1("".join(new).encode()).hexdigest()}
+    return res
 
 
 def _ghosts(seams, video, jdir, used):
@@ -610,6 +708,7 @@ def main(argv=None):
     p.add_argument("--jobs", help="mặc định bench_jobs; 'calib' = cả 13 video")
     p.add_argument("--videos", help="thư mục chứa job_<id>.mp4 (video dựng lại); mặc định source.mp4 đã lưu")
     p.add_argument("--plans", help="thư mục chứa plan_<id>.json có frame_map")
+    p.add_argument("--align", action="store_true", help="có plan vẫn chạy bộ khớp để đối chiếu")
     p.add_argument("--out", required=True)
     p.add_argument("--natural", help="bảng ngưỡng tự nhiên khác baseline (summary.json/natural.json)")
     p.add_argument("--raw", action="store_true", help="không làm tròn chỉ số (so với measure.py tới 1e-6)")
@@ -623,6 +722,11 @@ def main(argv=None):
             p.add_argument("--write-ext", action="store_true",
                            help="ghi ngưỡng chỉ số mới (inner_rev, pop) vào tests/veo_bench/natural_ext.json")
             p.add_argument("--force", action="store_true", help="cho ghi đè natural_ext.json đã có")
+    p = sub.add_parser("render")
+    p.add_argument("--db", required=True, help="BẢN SAO jobs.db (mở chỉ đọc)")
+    p.add_argument("--jobs", help="mặc định bench_jobs")
+    p.add_argument("--out", required=True)
+    p.add_argument("--compare", action="store_true", help="băm từng khung, so với render._frames hôm nay")
     p = sub.add_parser("baseline")
     p.add_argument("--out", required=True)
     p.add_argument("--natural", help="bảng ngưỡng tự nhiên để đóng băng; mặc định giữ bảng của baseline hiện có")
@@ -661,12 +765,21 @@ def main(argv=None):
         _write(out / f"job_{a.job}.json", j)
         print(a.job, "frames", j["frames"], "bounds", j["bounds"], "positions", j["positions"], "aligner", j["aligner"])
         return 0
+    if a.cmd == "render":
+        for jid in ids(a.jobs):
+            r = render_job(a.db, jid, out, man, a.compare)
+            _write(out / f"render_{jid}.json", r)
+            c = r.get("compare") or {}
+            print(jid, "frames", r["info"]["frames"], "seams_at", r["info"]["seams_at"], "sha1", r["video_sha1"][:12],
+                  *(("differ_no_handoff", len(c["differ_vs_no_handoff"]), "differ_current",
+                     len(c["differ_vs_current"]), "handoff", c["current_handoff_seams"]) if c else ()), flush=True)
+        return 0
     if a.cmd == "run":
         for jid in ids(a.jobs):
             video = Path(a.videos) / f"job_{jid}.mp4" if a.videos else None
             pp = Path(a.plans) / f"plan_{jid}.json" if a.plans else None
             plan = json.loads(pp.read_text()) if pp and pp.exists() else None
-            j = measure(jid, man, video, plan, nd=None if a.raw else 3, faces=not a.no_faces)
+            j = measure(jid, man, video, plan, a.align, nd=None if a.raw else 3, faces=not a.no_faces)
             _write(out / f"job_{jid}.json", j)
             print(jid, "frames", j["frames"], "bounds", j["bounds"], j["positions"], flush=True)
         a.cmd = "aggregate"

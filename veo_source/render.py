@@ -485,6 +485,64 @@ def _frames(parts, width, height, clean, stats, interp=None, detail=None):
             cap.release()
 
 
+def plan_frames(plan, width, height, clean=False, stats=None):
+    """Khung xuất theo plan.frame_map (veo_source.joins). Mỗi clip giải mã tuần tự một lần; chỉ khung frame_map dùng
+    (và hai đầu khung bắc cầu) mới được chỉnh màu/vị trí/độ nét. Khung bắc cầu chỗ nối s đi từ khung keep-1 của clip
+    trước tới khung head của clip sau. null_plan cho đúng từng bit khung của _frames khi không chuyển chi tiết."""
+    import cv2
+    stats = {"cleaned_frames": 0} if stats is None else stats
+    fmap = plan.frame_map
+    need = [set() for _ in plan.cuts]
+    for e in fmap:
+        if e[0] != "bridge":
+            need[e[0]].add(e[1])
+    for s, seam in enumerate(plan.seams, 1):
+        if seam.bridge:
+            need[s - 1].add(plan.cuts[s - 1].keep - 1)
+            need[s].add(plan.cuts[s].head)
+    pos, last, interp = 0, None, None
+    for index, cut in enumerate(plan.cuts):
+        seam = plan.seams[index - 1] if index else None
+        part = cut.part()
+        stop = max(need[index]) + 1 if need[index] else 0
+        if stop > cut.keep:
+            raise assemble.AssembleError(f"plan đọc khung {stop - 1} của {Path(cut.clip).name}, chỉ giữ {cut.keep}")
+        cap = cv2.VideoCapture(str(cut.clip))
+        try:
+            for i in range(stop):
+                ok, frame = cap.read()
+                if not ok:
+                    raise assemble.AssembleError(f"{Path(cut.clip).name} thiếu khung: cần {stop}, chỉ đọc được {i}")
+                if frame.shape[:2] != (height, width):
+                    raise assemble.AssembleError(
+                        f"{Path(cut.clip).name} có kích thước {frame.shape[1]}x{frame.shape[0]}, "
+                        f"khác các clip khác ({width}x{height})")
+                if i < cut.head or i not in need[index]:
+                    continue
+                frame = adjust_detail(_grade(frame, i, cut.keep, part), cut.detail)
+                if clean:
+                    stats["cleaned_frames"] += int(clean_green(frame))
+                if i == cut.head and seam is not None and seam.bridge:
+                    if seam.method != "between":
+                        raise assemble.AssembleError(f"plan: chưa hỗ trợ khung bắc cầu kiểu {seam.method}")
+                    if last is None:
+                        raise assemble.AssembleError("plan: chỗ nối có khung bắc cầu nhưng clip trước không có khung")
+                    interp = interp or Interpolator(width, height)
+                    for q in range(seam.bridge):
+                        if pos < len(fmap) and fmap[pos] == ("bridge", index, q):
+                            pos += 1
+                            yield interp.between(last, frame, (q + 1) / (seam.bridge + 1))
+                if pos < len(fmap) and fmap[pos] == (index, i):
+                    pos += 1
+                    yield frame
+                if i == cut.keep - 1:
+                    last = frame
+        finally:
+            cap.release()
+    if pos != len(fmap):
+        raise assemble.AssembleError(f"frame_map sai thứ tự đọc ở khung xuất {pos}: {fmap[pos]}")
+
+
 def clean_green(frame):
     """Chỉ thay vùng chữ trắng trên nền xanh đều ở góc dưới bên phải."""
     import cv2
@@ -848,4 +906,39 @@ def render(parts, output, settings, progress, join_frames=0, intermediate=False)
     finally:
         frames.close()
         tmp.unlink(missing_ok=True)
+    return stats
+
+
+def render_plan(plan, output, settings, progress=lambda done, total: None):
+    """Xuất video theo plan (veo_source.joins): đủ độ phân giải, 24 FPS, MỘT lần mã hoá (không bản trung gian, không
+    làm đều nhịp sau). Trả thông tin như render(); seams_at là vị trí đúng khung đầu clip sau ở mỗi chỗ nối (lấy từ
+    frame_map), plan lưu nguyên trong "plan" (output_info.plan)."""
+    import cv2
+    cv2.setNumThreads(1)
+    info = assemble.probe(plan.cuts[0].clip)
+    w, h, fps = info["width"], info["height"], info["fps"]
+    if fps != 24:
+        raise assemble.AssembleError("Hậu kỳ Veo cần video gốc 24 FPS.")
+    count = len(plan.frame_map)
+    if not count:
+        raise assemble.AssembleError("Plan không có khung nào để xuất.")
+    stats = {"cleaned_frames": 0, "frames": count, "fps": 24, "width": w, "height": h,
+             "duration": round(count / 24, 3), "clips_used": len(plan.cuts), "pairs": 0, "seams_at": plan.outs()}
+    if any(c.detail for c in plan.cuts):
+        stats["detail"] = [c.detail for c in plan.cuts]
+    frames = plan_frames(plan, w, h, settings.get("clean_logo"), stats)
+    tmp = Path(output).with_suffix(".part.mp4")
+    try:
+        with subprocess.Popen(_encoder(tmp, w, h, 24), stdin=subprocess.PIPE) as enc:
+            for k, frame in enumerate(frames):
+                enc.stdin.write(frame)
+                if k % 60 == 59 or k == count - 1:
+                    progress(k + 1, count)
+        if enc.returncode:
+            raise assemble.AssembleError("FFmpeg không xuất được video Veo.")
+        os.replace(tmp, output)
+    finally:
+        frames.close()
+        tmp.unlink(missing_ok=True)
+    stats["plan"] = plan.to_json()
     return stats
