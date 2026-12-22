@@ -32,6 +32,7 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import argparse
 import contextlib
 import fcntl
+import json
 import subprocess
 import time
 from pathlib import Path
@@ -342,7 +343,7 @@ WAN2_FACE_START, WAN2_FACE_SPAN = 0.90, 0.06  # wan2/faceswap.py after the rende
 
 
 def render_wan2(job_id, image, video, output_path, preset, seed, keep_background, auto_background,
-                 table_line, sharp_hands, background, face_lock=True):
+                 table_line, sharp_hands, background, face_lock=True, person_box=None):
     """Character animation, engine wan2 = FireRed + Wan-Animate-2 (ref image + driving video, no audio),
     via wan2_adapter's persistent server (it owns ComfyUI), with the MuseTalk server stopped for the
     duration and the GPU lock held. Every preset runs the same steps; sharp_hands is passed on but ignored."""
@@ -373,13 +374,14 @@ def render_wan2(job_id, image, video, output_path, preset, seed, keep_background
                 print(f"[render_job] progress not saved: {e}", flush=True)
 
     print(f"[render_job] engine=wan2 (Wan-Animate-2) preset={preset} seed={seed} keep_background={keep_background} "
-          f"auto_background={auto_background} table_line={table_line} sharp_hands={sharp_hands} "
+          f"auto_background={auto_background} table_line={table_line} person_box={person_box} "
+          f"sharp_hands={sharp_hands} "
           f"face_lock={face_lock} (steps from preset, sharp_hands ignored)", flush=True)
     with gpu_lock(), pause_musetalk_server():
         wan2_adapter.render(job_id, image, video, output_path, preset=preset, seed=seed,
                              keep_background=keep_background, auto_background=auto_background,
                              table_line=table_line, sharp_hands=sharp_hands, background_path=background,
-                             on_progress=on_progress)
+                             on_progress=on_progress, person_box=person_box)
         if not os.path.exists(output_path):
             raise RuntimeError(f"render finished but output missing: {output_path}")
         if face_lock:
@@ -444,6 +446,7 @@ def main_wan2(argv):
     ap.add_argument("--keep-background", type=int, default=1)
     ap.add_argument("--auto-background", type=int, default=1)
     ap.add_argument("--table-line", type=float, default=None)
+    ap.add_argument("--person-box", default=None, help="JSON [x0, y0, x1, y1], fractions of the 5:9 frame")
     ap.add_argument("--sharp-hands", type=int, default=0)
     ap.add_argument("--face-lock", type=int, default=1)
     ap.add_argument("--background", default=None)
@@ -451,7 +454,7 @@ def main_wan2(argv):
     try:
         render_wan2(a.job_id, a.ref_image, a.video, a.output, a.preset, a.seed, bool(a.keep_background),
                      bool(a.auto_background), a.table_line, bool(a.sharp_hands), a.background,
-                     face_lock=bool(a.face_lock))
+                     face_lock=bool(a.face_lock), person_box=json.loads(a.person_box) if a.person_box else None)
     except wan2_adapter.RenderRejected as e:
         print(f"[render_job] REJECTED: {e}", file=sys.stderr, flush=True)
         sys.exit(EXIT_REJECTED)

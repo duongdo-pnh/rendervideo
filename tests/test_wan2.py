@@ -54,6 +54,27 @@ class Wan2JobRowTests(_TempDb):
         with self.assertRaises(ValueError):
             db.add_wan2_job("a", "i.png", "v.mp4", table_line=1.0)
 
+    def test_person_box_is_stored_as_json_fractions(self):
+        job_id = db.add_wan2_job("a", "i.png", "v.mp4", person_box=[0.27, 0.2, 0.72, 0.96])
+        self.assertEqual(json.loads(db.get_job(job_id)["person_box"]), [0.27, 0.2, 0.72, 0.96])
+        self.assertIsNone(db.get_job(db.add_wan2_job("b", "i.png", "v.mp4"))["person_box"])
+        for bad in ([0.8, 0.1, 0.2, 0.9], [0.1, 0.1, 0.12, 0.9], [0, 0, 1.2, 1], [0.1, 0.2, 0.3]):
+            with self.assertRaises(ValueError):
+                db.add_wan2_job("c", "i.png", "v.mp4", person_box=bad)
+
+    def test_person_box_from_percent(self):
+        self.assertEqual(db.person_box_from_percent([27, 20, 72, 96]), [0.27, 0.2, 0.72, 0.96])
+        # a side of exactly 5% is valid (akali allows it), although 15% - 10% is 0.0499.. in floats
+        self.assertEqual(db.person_box_from_percent([10, 10, 15, 90]), [0.1, 0.1, 0.15, 0.9])
+        self.assertEqual(db.person_box_from_percent([27, 20, 32, 25]), [0.27, 0.2, 0.32, 0.25])
+        for empty in (None, "", []):
+            self.assertIsNone(db.person_box_from_percent(empty))
+        for bad in ([80, 10, 20, 90], [10, 10, 12, 90], [0, 0, 101, 100], [1, 2, 3], ["a", 1, 2, 3], 42):
+            with self.assertRaises(ValueError):
+                db.person_box_from_percent(bad)
+        with self.assertRaisesRegex(ValueError, "x0 < x1"):
+            db.person_box_from_percent([80, 10, 20, 90])
+
     def test_add_job_refuses_wan2(self):
         # The Excel/TTS path calls add_job(**render_config): a wan2 engine there must fail loudly.
         with self.assertRaises(ValueError):
@@ -87,10 +108,16 @@ class WorkerCommandTests(_TempDb):
                          ("balanced", "3", "0.75", "1"))
         self.assertEqual(args["--background"], "/u/background.png")
 
+    def test_person_box_goes_to_the_cli_as_json(self):
+        job_id = db.add_wan2_job("a", "/u/image.png", "/u/video.mp4", person_box=[0.27, 0.2, 0.72, 0.96])
+        cmd = queue_worker._wan2_command(db.get_job(job_id), Path("/w/out.mp4"))
+        self.assertEqual(json.loads(cmd[cmd.index("--person-box") + 1]), [0.27, 0.2, 0.72, 0.96])
+
     def test_automatic_table_line_and_no_background_are_left_out(self):
         job_id = db.add_wan2_job("a", "/u/image.png", "/u/video.mp4")
         cmd = queue_worker._wan2_command(db.get_job(job_id), Path("/w/out.mp4"))
         self.assertNotIn("--table-line", cmd)
+        self.assertNotIn("--person-box", cmd)
         self.assertNotIn("--background", cmd)
 
     def test_rejected_render_fails_without_retry(self):
@@ -240,6 +267,18 @@ class ApiTests(_TempDb):
         listed = self.client.get("/api/jobs").json()[0]
         self.assertEqual((listed["engine"], listed["wan2_preset"], listed["sharp_hands"]), ("wan2", "fast", True))
         self.assertEqual(self.client.get(f"/api/jobs/{row['id']}/ref-image").status_code, 200)
+
+    def test_animate_person_box_in_percent(self):
+        r = self._submit(person_box="[27, 20, 72, 96]")
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(json.loads(db.get_job(r.json()["job_id"])["person_box"]), [0.27, 0.2, 0.72, 0.96])
+        self.assertEqual(self.client.get("/api/jobs").json()[0]["person_box"], [0.27, 0.2, 0.72, 0.96])
+        r = self._submit(person_box="")
+        self.assertIsNone(db.get_job(r.json()["job_id"])["person_box"])
+        for bad in ("[80, 10, 20, 90]", "[1, 2]", "khung", "[0, 0, 100, 103]"):
+            r = self._submit(person_box=bad)
+            self.assertEqual(r.status_code, 422, bad)
+            self.assertIn("Khung nhân vật", r.json()["detail"])
 
     def test_animate_without_naming_fields_is_named_after_its_files(self):
         r = self.client.post("/api/jobs/animate", files={"image": ("nv ao.png", _png(), "image/png"),

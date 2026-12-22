@@ -4,6 +4,7 @@ Wraps database.py directly (no Gradio dependency) — mirrors the behavior of
 web_ui.py's add_to_queue / refresh_status / do_prioritize_job / do_delete_job /
 do_clear, just returning JSON instead of gr.update() tuples.
 """
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -135,6 +136,7 @@ async def submit_animate_job(
     keep_background: bool = Form(True),
     auto_background: bool = Form(True),
     table_line: Optional[float] = Form(None),  # % of the height, 0/empty = automatic
+    person_box: Optional[str] = Form(None),  # JSON [x0, y0, x1, y1] in % of the 5:9 frame; empty = whole picture
     sharp_hands: bool = Form(True),
     face_lock: bool = Form(True),
 ):
@@ -156,6 +158,10 @@ async def submit_animate_job(
         raise HTTPException(422, f"preset không hợp lệ (expected one of {list(db.WAN2_PRESETS)})")
     if table_line is not None and not 0 <= table_line < 100:
         raise HTTPException(422, "Mép bàn phải trong khoảng 0–99 (% chiều cao).")
+    try:
+        person = db.person_box_from_percent(json.loads(person_box) if person_box and person_box.strip() else None)
+    except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
+        raise HTTPException(422, f"Khung nhân vật không hợp lệ: {e}") from None
 
     name = (build_name(product, kind, intent, other_key) if kind
             else wan2_job_name(image.filename, video.filename))
@@ -168,7 +174,7 @@ async def submit_animate_job(
         job_id = db.add_wan2_job(
             name, img_dst, vid_dst, preset=preset, seed=seed, keep_background=keep_background,
             auto_background=auto_background, table_line=(table_line / 100) if table_line else None,
-            sharp_hands=sharp_hands, face_lock=face_lock, background_path=bg_dst,
+            sharp_hands=sharp_hands, face_lock=face_lock, background_path=bg_dst, person_box=person,
         )
     except ValueError as e:
         job_files.cleanup_job_files({"video_path": str(vid_dst)})

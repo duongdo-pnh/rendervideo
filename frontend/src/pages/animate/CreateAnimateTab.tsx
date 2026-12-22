@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, FileText, Pencil, Ruler, Sparkles, Wand2, Zap } from 'lucide-react'
+import { AlertTriangle, BoxSelect, CheckCircle2, Clock, FileText, Pencil, Ruler, Sparkles, Wand2, Zap } from 'lucide-react'
 import { Card } from '../../components/Card'
 import { CardHeader } from '../../components/CardHeader'
 import { Badge } from '../../components/Badge'
@@ -14,6 +14,7 @@ import { lookupPlate } from '../../api/engines'
 import { ApiError } from '../../api/client'
 import type { Wan2Info, Wan2PresetKey } from '../../types/api'
 import { TableLineModal } from './TableLineModal'
+import { PersonBoxModal, type PersonBox } from './PersonBoxModal'
 
 /** The driving video's duration, read from the browser's own decoder. */
 function useVideoDuration(file: File | null): number | null {
@@ -44,6 +45,9 @@ export function CreateAnimateTab({ info }: { info: Wan2Info }) {
   // only be queued once it was confirmed for that exact file.
   const [tableConfirmedFor, setTableConfirmedFor] = useState<File | null>(null)
   const [tableModalOpen, setTableModalOpen] = useState(false)
+  // Optional: the person to animate when the picture also shows a mannequin or other people. null = automatic.
+  const [personBox, setPersonBox] = useState<PersonBox | null>(null)
+  const [personModalOpen, setPersonModalOpen] = useState(false)
   const [faceLock, setFaceLock] = useState(info.defaults.face_lock)
   const [plateLookup, setPlateLookup] = useState<{ image: File; cached: boolean } | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -70,6 +74,8 @@ export function CreateAnimateTab({ info }: { info: Wan2Info }) {
 
   const chooseImage = (file: File | null) => {
     setImage(file)
+    setPersonBox(null)
+    setPersonModalOpen(false)
     setTablePercent(0)
     setTableConfirmedFor(null)
     setTableModalOpen(!!file)
@@ -102,6 +108,7 @@ export function CreateAnimateTab({ info }: { info: Wan2Info }) {
       form.append('keep_background', String(keepBackground))
       form.append('auto_background', String(autoBackground))
       if (tablePercent > 0) form.append('table_line', String(tablePercent))
+      if (personBox) form.append('person_box', JSON.stringify(personBox))
       // No effect with Wan-Animate-2; still sent so the job row keeps the same columns.
       form.append('sharp_hands', String(info.defaults.sharp_hands))
       form.append('face_lock', String(faceLock))
@@ -134,6 +141,16 @@ export function CreateAnimateTab({ info }: { info: Wan2Info }) {
                 className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-600 dark:hover:text-brand-400"
               >
                 <Ruler className="h-3.5 w-3.5" /> Mép bàn: {tablePercent > 0 ? `${tablePercent}%` : 'tự động'}
+                <Pencil className="h-3 w-3" />
+              </button>
+            )}
+            {tableConfirmed && (
+              <button
+                type="button"
+                onClick={() => setPersonModalOpen(true)}
+                className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-600 dark:hover:text-brand-400"
+              >
+                <BoxSelect className="h-3.5 w-3.5" /> Vùng nhân vật: {personBox ? `[${personBox.join(', ')}]` : 'tự động'}
                 <Pencil className="h-3 w-3" />
               </button>
             )}
@@ -206,6 +223,19 @@ export function CreateAnimateTab({ info }: { info: Wan2Info }) {
             onConfirm={confirmTable}
             onCancel={cancelTable}
             cancelLabel={tableConfirmed ? 'Huỷ' : 'Bỏ ảnh'}
+          />
+        )}
+
+        {image && personModalOpen && (
+          <PersonBoxModal
+            image={image}
+            initialBox={personBox}
+            tablePercent={tablePercent}
+            onConfirm={(b) => {
+              setPersonBox(b)
+              setPersonModalOpen(false)
+            }}
+            onCancel={() => setPersonModalOpen(false)}
           />
         )}
 

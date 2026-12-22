@@ -45,6 +45,8 @@ export interface JobOut {
   keep_background?: boolean | null
   auto_background?: boolean | null
   table_line?: number | null
+  /** fractions of the 5:9 frame [x0, y0, x1, y1]; null = the whole picture */
+  person_box?: [number, number, number, number] | null
   /** stored as sent; no effect with Wan-Animate-2 */
   sharp_hands?: boolean | null
   face_lock?: boolean | null

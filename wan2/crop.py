@@ -55,6 +55,69 @@ LOOK_SHIFT, LOOK_EMA = 12.0, 0.08  # Look: max Lab shift toward the reference's 
 STEADY_MIN_AREA = 0.02  # Steady: her share of the frame (and the background's) below which the frame is matched whole
 OUTWARD_MARGIN, OUTWARD_RAMP = 0.05, 12.0  # hide_arms: x the shoulder width past the elbow before hiding; ramp px
 
+PERSON_BOX_MIN = 0.05  # person_box: each side at least this share of the frame
+OTHERS_GROW = 9  # Compositor: px the other figures' mask (outside person_box) is widened, so no edge of theirs leaks
+
+
+def person_box(value):
+    """`person_box` of a request/job (fractions of the 5:9 frame [x0, y0, x1, y1], or None) checked; ValueError when
+    it is not a box inside the frame with each side >= PERSON_BOX_MIN."""
+    if value is None:
+        return None
+    try:
+        box = tuple(float(v) for v in value)
+    except (TypeError, ValueError):
+        raise ValueError(f"person_box không hợp lệ: {value!r}") from None
+    if len(box) != 4 or not all(np.isfinite(box)):
+        raise ValueError(f"person_box phải là [x0, y0, x1, y1], nhận {value!r}")
+    x0, y0, x1, y1 = box
+    # 1e-9: a 5% side (15% - 10% is 0.0499.. in floats) is valid, as akali checks it in whole %
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1) or min(x1 - x0, y1 - y0) < PERSON_BOX_MIN - 1e-9:
+        raise ValueError(f"person_box phải là [x0, y0, x1, y1] trong khung, mỗi cạnh ≥ {PERSON_BOX_MIN:.0%}, "
+                         f"nhận {value!r}")
+    return box
+
+
+def box_mask(box, shape):
+    """HxW float32: 1 inside `box` (fractions of the frame, see person_box) on a grid of `shape`, 0 outside; all ones
+    without a box. Every grid here (out 720x1280, render 640x1152) is the same 5:9 frame, so one box fits them all."""
+    height, width = shape[:2]
+    if box is None:
+        return np.ones((height, width), np.float32)
+    x0, y0, x1, y1 = box
+    mask = np.zeros((height, width), np.float32)
+    mask[round(y0 * height) : round(y1 * height), round(x0 * width) : round(x1 * width)] = 1
+    return mask
+
+
+def limit(alpha, box):
+    """RVM alpha (HxW or HxWx1) with everything outside `box` set to 0: with a person_box only the person inside it
+    counts in the reference (a mannequin, a statue or a passer-by beside her is scenery). Unchanged without a box."""
+    if box is None:
+        return alpha
+    mask = box_mask(box, alpha.shape)
+    return alpha * (mask[..., None] if alpha.ndim == 3 else mask)
+
+
+def person_hole(alpha, person=None):
+    """uint8 0/1 mask of what a plate paints out: RVM's person (alpha > 0.02) with a wide margin, since a tight one
+    leaves a skin/hair halo for the inpainting to continue. With `person` (person_box fractions) only the person inside
+    it, and the margin kept inside it too: outside the box everything is scenery and stays the reference's."""
+    mask = (limit(alpha[..., 0], person) > 0.02).astype(np.uint8)
+    mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (45, 45)))
+    if person is not None:
+        mask &= box_mask(person, mask.shape).astype(np.uint8)
+    return mask
+
+
+def box_px(box, size):
+    """`box` (fractions) as (x0, y0, x1, y1) px on a `size` (W, H) grid, or None."""
+    if box is None:
+        return None
+    width, height = size
+    return (box[0] * width, box[1] * height, box[2] * width, box[3] * height)
+
+
 def _image(img):
     return Image.fromarray(img) if isinstance(img, np.ndarray) else img.convert("RGB")
 
@@ -170,13 +233,14 @@ def driver_box(matting, frames, cancelled=None):
             float(np.percentile(b[:, 2], hi)), float(np.percentile(b[:, 3], hi))]
 
 
-def reference_box(matting, ref720):
-    """The reference's person box [x0, y0, x1, y1] (out px, alpha > 0.5 after SETTLE frames), or None."""
+def reference_box(matting, ref720, person=None):
+    """The reference's person box [x0, y0, x1, y1] (out px, alpha > 0.5 after SETTLE frames; only inside `person`,
+    the job's person_box, when given), or None."""
     matting.reset()
     for _ in range(SETTLE):
         _, alpha = matting(ref720)
     matting.reset()
-    box = _extents(alpha)
+    box = _extents(limit(alpha, person))
     return list(box) if box is not None else None
 
 
@@ -186,19 +250,20 @@ def to_render(box):
     return [box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy]
 
 
-def _eyes(detector, rgb):
-    kp = detector(rgb)
+def _eyes(detector, rgb, region=None):
+    kp = detector(rgb) if region is None else detector(rgb, region=region)
     if kp is None or (kp[list(EYES), 2] <= EYE_SCORE).any():
         return None
     return kp[EYES[0], :2], kp[EYES[1], :2]
 
 
-def eye_similarity(detector, ref640, frames):
+def eye_similarity(detector, ref640, frames, person=None):
     """(s, tx, ty) with ref = s * drv + t (render coords) that lays the driver's eyes on the reference's (face_map.py's
     math): s from the eye distances, t from the eye midpoints, the driver's eyes averaged over `frames` (640x1152,
     give it the frames EYE_FRAMES; frames without both eyes are skipped). None when the reference or every frame lacks
-    the eyes (dwpose.PoseDetector as `detector`)."""
-    ref = _eyes(detector, ref640)
+    the eyes (dwpose.PoseDetector as `detector`). `person`: the job's person_box, the eyes looked for in the reference
+    only on the person inside it (a mannequin's face is not hers)."""
+    ref = _eyes(detector, ref640, box_px(person, (RENDER_W, RENDER_H)))
     if ref is None:
         return None
     seen = [e for e in (_eyes(detector, f) for f in frames) if e is not None]
@@ -328,16 +393,21 @@ def write_driver_segment(path, frames, box, s, tx, ty, size=None, fps=FPS):
     return n
 
 
-def make_plate(ref720, matting, raw=None, background=None, table_line=None):
+def make_plate(ref720, matting, raw=None, background=None, table_line=None, person=None):
     """The clean 720x1280 plate: an uploaded `background` fitted as is; else FireRed's `raw` picture (the cached
-    640x1152 one) merged into the reference outside its person (plate.compose); else LaMa (Matting.plate)."""
+    640x1152 one) merged into the reference outside its person (plate.compose); else LaMa (Matting.plate). With
+    `person` (the job's person_box) only the person inside it is painted out: the rest stays the reference's."""
     if background is not None:
         return fit_out(background)
     if raw is not None:
         from wan2 import plate
 
-        return plate.compose(ref720, fit_out(raw), matting)
-    return matting.plate(ref720, table_line=table_line)
+        if person is None:
+            return plate.compose(ref720, fit_out(raw), matting)
+        return plate.compose(ref720, fit_out(raw), matting, person=person)
+    if person is None:
+        return matting.plate(ref720, table_line=table_line)
+    return matting.plate(ref720, table_line=table_line, person=person)
 
 
 def _detail(gray, mask=None):
@@ -435,13 +505,14 @@ class Look:
         return cv2.cvtColor(np.clip(lab, 0, 255).round().astype(np.uint8), cv2.COLOR_LAB2RGB)
 
 
-def reference_look(matting, ref720, box, size=None):
+def reference_look(matting, ref720, box, size=None, person=None):
     """The Look of the reference's crop `box` (x0, y0, W, H out px; area-resized to `size` like write_reference), or
-    None without a person in it."""
+    None without a person in it. `person`: the job's person_box (her colour only, not a mannequin's)."""
     matting.reset()
     for _ in range(SETTLE):
         _, alpha = matting(ref720)
     matting.reset()
+    alpha = limit(alpha, person)
     x0, y0, W, H = box
     crop, alpha = ref720[y0 : y0 + H, x0 : x0 + W], alpha[y0 : y0 + H, x0 : x0 + W, 0]
     if size is not None and tuple(size) != (W, H):
@@ -492,7 +563,7 @@ class Compositor:
     The front layer shows the reference's own pixels: where the plate is the reference (outside the widened person
     mask) that is the prototype exactly, and with `table_line` the table and what rests on it stay as drawn."""
 
-    def __init__(self, plate, ref720, box, matting, table_line=None):
+    def __init__(self, plate, ref720, box, matting, table_line=None, person_box=None):
         from wan2.matting import _person_front, _person_shape, _table_row
 
         self.matting, self.box = matting, tuple(box)
@@ -502,13 +573,25 @@ class Compositor:
         for _ in range(SETTLE):
             _, alpha = matting(ref720)
         matting.reset()
-        alpha = alpha[..., 0]
+        whole = alpha[..., 0]
+        alpha = limit(whole, person_box)
+        # With person_box: the figures RVM sees outside it (mannequin, statue, passer-by) stay the reference's in
+        # every frame, even where the model drew them again inside its crop.
+        others = (whole > 0.5) & (box_mask(person_box, whole.shape) == 0) if person_box is not None else None
+        if others is not None and others.any():
+            others = cv2.dilate(others.astype(np.uint8), cv2.getStructuringElement(
+                cv2.MORPH_ELLIPSE, (2 * OTHERS_GROW + 1, 2 * OTHERS_GROW + 1))).astype(np.float32)
+            others = cv2.GaussianBlur(others, (0, 0), FRONT_FEATHER)
+        else:
+            others = None
         person = alpha > 0.5
         row = _table_row(person, table_line)
         front = _front(person, row)
         if table_line:
             front |= np.arange(OUT_H)[:, None] >= round(table_line * OUT_H)
         front = cv2.GaussianBlur(front.astype(np.float32), (0, 0), FRONT_FEATHER)
+        if others is not None:
+            front = np.maximum(front, others)
         shape = _person_shape(ref720, plate, alpha)
         lower = np.zeros_like(shape)
         if row is not None:

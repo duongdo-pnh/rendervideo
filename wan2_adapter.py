@@ -341,7 +341,8 @@ def _read_events(client, on_progress):
 
 
 def render(job_id, image_path, video_path, output_path, preset="natural", seed=42, keep_background=True,
-           auto_background=True, table_line=None, sharp_hands=True, background_path=None, on_progress=None):
+           auto_background=True, table_line=None, sharp_hands=True, background_path=None, on_progress=None,
+           person_box=None):
     """Render one Wan2 job through the persistent server (started if needed); raises
     RenderRejected (bad input, do not retry) / RenderCancelled / RuntimeError (retryable)."""
     missing = missing_files()
@@ -356,6 +357,7 @@ def render(job_id, image_path, video_path, output_path, preset="natural", seed=4
             "out": str(Path(output_path).resolve()), "preset": preset, "seed": int(seed),
             "keep_background": bool(keep_background), "auto_background": bool(auto_background),
             "table_line": table_line, "sharp_hands": bool(sharp_hands),
+            "person_box": list(person_box) if person_box else None,
             "background": str(Path(background_path).resolve()) if background_path else None,
         }
         last_message = [None]

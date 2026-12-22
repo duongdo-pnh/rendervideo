@@ -4,6 +4,7 @@ WAL mode + busy_timeout lets the web UI read while the worker writes. The only
 contended operation is claim_next_job(), which MUST be atomic so two workers
 never grab the same job — see that function for the BEGIN IMMEDIATE pattern.
 """
+import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -76,6 +77,7 @@ _CONFIG_COLUMNS = {
     "keep_background":  "INTEGER NOT NULL DEFAULT 1",
     "auto_background":  "INTEGER NOT NULL DEFAULT 1",
     "table_line":       "REAL",   # 0..1 of the height; NULL = automatic
+    "person_box":       "TEXT",   # JSON [x0, y0, x1, y1], fractions of the 5:9 frame; NULL = the whole picture
     "sharp_hands":      "INTEGER NOT NULL DEFAULT 0",  # stored as asked; no effect with Wan-Animate-2
     "face_lock":        "INTEGER NOT NULL DEFAULT 1",  # put the reference's face identity back (wan2/faceswap.py)
     # Successful render timing, the history render_limits.py averages (per engine + GPU model).
@@ -215,9 +217,39 @@ def add_job(name, video_path, audio_path, model_res, guidance=1.5, steps=24, see
         return cur.lastrowid
 
 
+PERSON_BOX_MIN = 0.05  # person_box: each side at least this share of the frame (wan2.crop.PERSON_BOX_MIN)
+
+
+def person_box_from_percent(value):
+    """A person_box as the UI and akali send it ([x0, y0, x1, y1] in % of the 5:9 frame, or None/empty) -> fractions
+    for add_wan2_job, or None. ValueError with a readable reason when it is not a box inside the frame."""
+    if value is None or value == "" or value == []:
+        return None
+    try:
+        box = [float(v) for v in value]
+    except (TypeError, ValueError):
+        raise ValueError(f"person_box phải là [x0, y0, x1, y1] trong 0–100, nhận {value!r}") from None
+    if len(box) != 4:
+        raise ValueError(f"person_box phải là [x0, y0, x1, y1] trong 0–100, nhận {value!r}")
+    return _person_box([v / 100 for v in box], value)
+
+
+def _person_box(box, shown):
+    import math
+
+    if len(box) != 4 or not all(math.isfinite(v) for v in box):
+        raise ValueError(f"person_box phải là [x0, y0, x1, y1] trong 0–100, nhận {shown!r}")
+    x0, y0, x1, y1 = box
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        raise ValueError(f"person_box phải là [x0, y0, x1, y1] trong 0–100 với x0 < x1, y0 < y1, nhận {shown!r}")
+    if min(x1 - x0, y1 - y0) < PERSON_BOX_MIN - 1e-9:  # 1e-9: 15% - 10% is 0.0499.. in floats, akali allows 5%
+        raise ValueError(f"person_box quá nhỏ: mỗi cạnh phải ≥ {PERSON_BOX_MIN * 100:.0f}%, nhận {shown!r}")
+    return [round(v, 4) for v in box]
+
+
 def add_wan2_job(name, ref_image_path, video_path, preset=WAN2_DEFAULT_PRESET, seed=WAN2_DEFAULT_SEED,
                   keep_background=True, auto_background=True, table_line=None, sharp_hands=True, face_lock=True,
-                  background_path=None, drive_folder=None):
+                  background_path=None, drive_folder=None, person_box=None):
     """Insert a character-animation job (engine 'wan2', Wan-Animate-2): `ref_image_path` performs the
     motion of `video_path`.
 
@@ -230,19 +262,21 @@ def add_wan2_job(name, ref_image_path, video_path, preset=WAN2_DEFAULT_PRESET, s
         table_line = float(table_line)
         if not 0 < table_line < 1:
             raise ValueError("table_line must be between 0 and 1 (exclusive), or None for automatic")
+    if person_box is not None:  # fractions [x0, y0, x1, y1] (person_box_from_percent for the % form)
+        person_box = json.dumps(_person_box([float(v) for v in person_box], person_box))
     with _connect() as con:
         cur = con.execute(
             """
             INSERT INTO jobs (name, video_path, audio_path, model_res, config_path, checkpoint_path, engine,
                               seed, enhance_mouth, out_res, drive_folder, ref_image_path, background_path,
                               wan2_preset, keep_background, auto_background, table_line, sharp_hands,
-                              face_lock)
-            VALUES (?, ?, '', '', '', '', 'wan2', ?, 0, '720', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              face_lock, person_box)
+            VALUES (?, ?, '', '', '', '', 'wan2', ?, 0, '720', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (name, str(video_path), int(seed), str(drive_folder) if drive_folder else None,
              str(ref_image_path), str(background_path) if background_path else None, preset,
              int(bool(keep_background)), int(bool(auto_background)), table_line, int(bool(sharp_hands)),
-             int(bool(face_lock))),
+             int(bool(face_lock)), person_box),
         )
         return cur.lastrowid
 

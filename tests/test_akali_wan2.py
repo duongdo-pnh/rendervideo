@@ -1,6 +1,7 @@
 """akali_bridge's Wan2 branch (doc_api/AKALI_WAN2.md): engines on claim, folder detection,
 params, result folder hygiene, upload retries and the /complete | /fail | /cancel mapping.
 akali and Drive are mocked; the render itself is simulated by editing the render job row."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -114,7 +115,7 @@ class Wan2OptionsTests(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(ab._wan2_options({"engine": "wan2"}), {
             "preset": "natural", "seed": 42, "keep_background": True, "auto_background": True,
-            "table_line": None, "sharp_hands": True, "face_lock": True})
+            "table_line": None, "sharp_hands": True, "face_lock": True, "person_box": None})
 
     def test_values_and_table_line_percent(self):
         opts = ab._wan2_options({"preset": "fast", "seed": "7", "keep_background": False,
@@ -124,8 +125,20 @@ class Wan2OptionsTests(unittest.TestCase):
         self.assertAlmostEqual(opts["table_line"], 0.78)
         self.assertIsNone(ab._wan2_options({"table_line": 0})["table_line"])
 
+    def test_person_box_percent(self):
+        self.assertEqual(ab._wan2_options({"person_box": [27, 20, 72, 96]})["person_box"], [0.27, 0.2, 0.72, 0.96])
+        self.assertIsNone(ab._wan2_options({"person_box": None})["person_box"])
+        both = ab._wan2_options({"person_box": [27, 20, 72, 96], "table_line": 78})
+        self.assertEqual((both["person_box"], both["table_line"]), ([0.27, 0.2, 0.72, 0.96], 0.78))
+        with self.assertRaises(ab.BridgeFailure) as err:
+            ab._wan2_options({"person_box": [80, 10, 20, 90]})  # x0 > x1
+        self.assertFalse(err.exception.retryable)
+        self.assertIn("person_box phải là [x0, y0, x1, y1] trong 0–100", str(err.exception))
+
     def test_bad_values_are_not_retryable(self):
-        for params in ({"preset": "Tự nhiên"}, {"seed": "abc"}, {"table_line": 100}, {"table_line": "x"}):
+        for params in ({"preset": "Tự nhiên"}, {"seed": "abc"}, {"table_line": 100}, {"table_line": "x"},
+                       {"person_box": [10, 10, 12, 90]}, {"person_box": [0, 0, 101, 100]}, {"person_box": "abc"},
+                       {"person_box": [1, 2, 3]}):
             with self.subTest(params=params), self.assertRaises(ab.BridgeFailure) as err:
                 ab._wan2_options(params)
             self.assertFalse(err.exception.retryable)
@@ -143,6 +156,17 @@ class PrepareWan2Tests(_TempDb):
         row = db.get_job(int(batch_id.removeprefix("wan2:")))
         self.assertEqual((row["engine"], row["drive_folder"], row["status"]), ("wan2", "wan2__job55", "queued"))
         self.assertTrue(row["ref_image_path"].endswith("nhan_vat.png"))
+        self.assertAlmostEqual(row["table_line"], 0.8)
+
+    def test_person_box_reaches_the_render_job(self):
+        folder = self.folder("nhan_vat.png", "video_mau.mp4")
+        with patch.object(ab.gdrive, "drive_enabled", return_value=True), \
+                patch.object(ab, "_result_folder_id", return_value="FOLDER"), \
+                patch.object(ab.gdrive, "trash_folder_contents", return_value=[]):
+            batch_id, _, _ = ab._prepare_and_submit_wan2(
+                56, folder, {"engine": "wan2", "person_box": [27, 20, 72, 96], "table_line": 80})
+        row = db.get_job(int(batch_id.removeprefix("wan2:")))
+        self.assertEqual(json.loads(row["person_box"]), [0.27, 0.2, 0.72, 0.96])
         self.assertAlmostEqual(row["table_line"], 0.8)
 
     def test_no_drive_means_another_machine_should_take_it(self):

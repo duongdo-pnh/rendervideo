@@ -528,6 +528,8 @@ def _wan2_command(job, out_path):
     ]
     if job.get("table_line") is not None:
         cmd += ["--table-line", str(job["table_line"])]
+    if job.get("person_box"):
+        cmd += ["--person-box", job["person_box"]]  # JSON text as stored
     if job.get("background_path"):
         cmd += ["--background", job["background_path"]]
     return cmd

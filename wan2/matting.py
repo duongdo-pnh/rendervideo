@@ -54,19 +54,19 @@ class Matting:
         return fgr, pha[0].permute(1, 2, 0).float().cpu().numpy()
 
     @torch.no_grad()
-    def plate(self, reference, table_line=None, background=None):
+    def plate(self, reference, table_line=None, background=None, person=None):
         """The reference with the person painted out by LaMa (the fallback plate when there is no FireRed picture), or
         `background` (the same scene without the person, same size as `reference`) as it is. `table_line` is unused
-        (kept for callers)."""
+        (kept for callers). `person`: the job's person_box; only the person inside it is painted out."""
         if background is not None:
             return background
         self.reset()
         for _ in range(6):  # let the recurrent state settle on the still image
             _, alpha = self(reference)
         self.reset()
-        # A wide margin around the matte: a tight one leaves a skin/hair halo for the inpainting to continue.
-        mask = (alpha[..., 0] > 0.02).astype(np.uint8)
-        mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (45, 45)))
+        from wan2.crop import person_hole
+
+        mask = person_hole(alpha, person)
         return _match_surroundings(self._inpaint(reference, mask), reference, mask.astype(bool))
 
     @torch.no_grad()

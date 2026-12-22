@@ -71,14 +71,16 @@ class EditCancelled(Exception):
     """The editor was stopped by the caller's cancel."""
 
 
-def person_mask(reference, matting):
-    """uint8 0/1 mask of the person in `reference`, widened like Matting.plate()'s."""
+def person_mask(reference, matting, person=None):
+    """uint8 0/1 mask of the person in `reference`, widened like Matting.plate()'s (only inside `person`, the job's
+    person_box, when given)."""
+    from wan2.crop import person_hole
+
     matting.reset()
     for _ in range(6):  # let the recurrent state settle on the still image
         _, alpha = matting(reference)
     matting.reset()
-    mask = (alpha[..., 0] > 0.02).astype(np.uint8)
-    return cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (45, 45)))
+    return person_hole(alpha, person)
 
 
 def _trust(reference):
@@ -158,9 +160,10 @@ def merge(reference, edited, mask):
     return np.where(keep, reference, out)  # outside the mask: the reference's own pixels, untouched
 
 
-def compose(reference, raw, matting):
-    """The clean plate: `reference` with the person's mask filled from the editor's picture `raw`."""
-    mask = person_mask(reference, matting)
+def compose(reference, raw, matting, person=None):
+    """The clean plate: `reference` with the person's mask filled from the editor's picture `raw` (`person`: the job's
+    person_box, see person_mask)."""
+    mask = person_mask(reference, matting, person)
     return merge(reference, align(reference, raw, mask), mask)
 
 

@@ -686,6 +686,11 @@ def _wan2_options(params):
         raise BridgeFailure(f"table_line không hợp lệ: {table!r}", retryable=False) from None
     if table is not None and not 1 <= table <= 99:
         raise BridgeFailure(f"table_line phải trong 1–99 (% chiều cao) hoặc null, nhận {table!r}", retryable=False)
+    # Khung nhân vật (docs/wan2-person-box.md): % khung 5:9 như table_line; null/thiếu = máy tự tìm cả ảnh.
+    try:
+        person_box = db.person_box_from_percent(params.get("person_box"))
+    except ValueError as e:
+        raise BridgeFailure(str(e), retryable=False) from None
     return {
         "preset": preset, "seed": seed,
         "keep_background": _flag(params, "keep_background", True),
@@ -693,6 +698,7 @@ def _wan2_options(params):
         "table_line": None if table is None else table / 100,
         "sharp_hands": _flag(params, "sharp_hands", True),
         "face_lock": _flag(params, "face_lock", True),
+        "person_box": person_box,
     }
 
 

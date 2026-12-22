@@ -233,6 +233,79 @@ class RvmBoxTests(unittest.TestCase):
         self.assertIsNone(X.reference_box(FakeMatting({}), ref))
 
 
+class PersonBoxTests(unittest.TestCase):
+    BOX = (0.25, 0.2, 0.75, 0.9)  # out px x 180-540, y 256-1152
+
+    def test_person_box_checks(self):
+        self.assertIsNone(X.person_box(None))
+        self.assertEqual(X.person_box([0.25, 0.2, 0.75, 0.9]), self.BOX)
+        self.assertEqual(X.person_box([0.1, 0.1, 0.15, 0.9]), (0.1, 0.1, 0.15, 0.9))  # 5% exactly
+        for bad in ([0.8, 0.1, 0.2, 0.9], [0.1, 0.1, 0.12, 0.9], [0, 0, 1.1, 1], [0.1, 0.2], "abcd", [None] * 4):
+            with self.assertRaises(ValueError):
+                X.person_box(bad)
+
+    def test_box_mask_and_limit(self):
+        mask = X.box_mask(self.BOX, (X.OUT_H, X.OUT_W))
+        self.assertEqual((mask[256, 180], mask[1151, 539], mask[255, 180], mask[256, 540]), (1, 1, 0, 0))
+        np.testing.assert_array_equal(X.box_mask(None, (4, 6)), np.ones((4, 6), np.float32))
+        alpha = np.ones((X.OUT_H, X.OUT_W, 1), np.float32)
+        self.assertIs(X.limit(alpha, None), alpha)
+        limited = X.limit(alpha, self.BOX)
+        self.assertEqual(limited.shape, alpha.shape)
+        self.assertEqual((limited[600, 360, 0], limited[600, 100, 0]), (1, 0))
+        self.assertEqual(X.box_px(self.BOX, (X.RENDER_W, X.RENDER_H)), (160.0, 230.4, 480.0, 1036.8))
+        self.assertIsNone(X.box_px(None, (X.RENDER_W, X.RENDER_H)))
+
+    def test_reference_box_ignores_the_mannequin_outside_the_box(self):
+        class Two(FakeMatting):  # her at x 250-450, a mannequin at x 560-700
+            def __call__(self, frame):
+                _, alpha = super().__call__(frame)
+                alpha[300:1100, 560:700] = 1
+                return frame, alpha
+
+        ref = np.zeros((X.OUT_H, X.OUT_W, 3), np.uint8)
+        m = Two({(X.OUT_H, X.OUT_W): (250, 300, 450, 1100)})
+        self.assertEqual(X.reference_box(m, ref), [250, 300, 699, 1099])  # both, as before
+        self.assertEqual(X.reference_box(m, ref, self.BOX), [250, 300, 449, 1099])
+
+    def test_person_hole_stays_inside_the_box(self):
+        alpha = np.zeros((X.OUT_H, X.OUT_W, 1), np.float32)
+        alpha[300:1100, 250:450] = 1  # her
+        alpha[300:1100, 560:700] = 1  # the mannequin
+        whole = X.person_hole(alpha)
+        self.assertTrue(whole[600, 600] and whole[600, 350] and whole[600, 230])  # both, with the wide margin
+        hole = X.person_hole(alpha, self.BOX)
+        self.assertTrue(hole[600, 350] and hole[600, 230])
+        self.assertFalse(hole[600, 600] or hole[600, 545] or hole[200, 350])  # nothing outside the box
+
+    def test_eye_similarity_looks_for_her_eyes_inside_the_box(self):
+        seen = []
+
+        def detector(rgb, region=None):
+            seen.append(region)
+            return pose()
+
+        X.eye_similarity(detector, np.zeros((X.RENDER_H, X.RENDER_W, 3), np.uint8), [], self.BOX)
+        self.assertEqual(seen, [(160.0, 230.4, 480.0, 1036.8)])
+        seen.clear()
+        X.eye_similarity(lambda rgb: seen.append("plain") or None, None, [])  # a one-argument detector still works
+        self.assertEqual(seen, ["plain"])
+
+
+class PickTests(unittest.TestCase):
+    def test_region_keeps_the_person_inside_it(self):
+        from wan2.dwpose import pick
+
+        kp = np.zeros((2, 134, 2), np.float32)
+        kp[0, :18] = np.stack([np.linspace(100, 300, 18), np.linspace(200, 900, 18)], 1)  # her
+        kp[1, :18] = np.stack([np.linspace(350, 630, 18), np.linspace(100, 1100, 18)], 1)  # bigger mannequin
+        scores = np.ones((2, 134), np.float32)
+        self.assertEqual(pick(kp, scores)[0, 0], 350)  # the biggest, as before
+        self.assertEqual(pick(kp, scores, region=(80, 150, 320, 950))[0, 0], 100)
+        self.assertIsNone(pick(kp, scores, region=(0, 0, 50, 50)))
+        self.assertIsNone(pick(kp[:0], scores[:0]))
+
+
 class PlateTests(unittest.TestCase):
     def test_choice(self):
         ref = np.zeros((X.OUT_H, X.OUT_W, 3), np.uint8)
@@ -248,6 +321,12 @@ class PlateTests(unittest.TestCase):
         lama.plate.return_value = "lama"
         self.assertEqual(X.make_plate(ref, lama, table_line=0.7), "lama")
         lama.plate.assert_called_once_with(ref, table_line=0.7)
+        lama.plate.reset_mock()
+        X.make_plate(ref, lama, table_line=0.7, person=(0.1, 0.1, 0.9, 0.9))
+        lama.plate.assert_called_once_with(ref, table_line=0.7, person=(0.1, 0.1, 0.9, 0.9))
+        with mock.patch("wan2.plate.compose", return_value="composed") as compose:
+            X.make_plate(ref, "m", raw=raw, person=(0.1, 0.1, 0.9, 0.9))
+        self.assertEqual(compose.call_args[1], {"person": (0.1, 0.1, 0.9, 0.9)})
 
 
 @unittest.skipUnless(HAS_TORCH, "wan2.matting needs torch")
@@ -284,6 +363,29 @@ class TorchTests(unittest.TestCase):
         self.assertEqual(out[100, 360, 0], 100)  # outside the crop: the plate
         with self.assertRaises(ValueError):
             X.Compositor(plate, ref, box, matting).frame(crop[:-16])
+
+    def test_compositor_keeps_the_mannequin_outside_the_person_box(self):
+        plate, ref, box, _, crop = self.scene()
+        ref[300:900, 540:620] = 30  # a mannequin right of her (x 200-520), partly inside the crop (x 160-560)
+
+        class Two(FakeMatting):
+            def __call__(self, frame):
+                _, alpha = super().__call__(frame)
+                if frame.shape[:2] == (X.OUT_H, X.OUT_W):
+                    alpha[300:900, 540:620] = 1
+                else:  # the model drew it again at the crop's right edge (out x 540-560)
+                    alpha[44:644, 380:400] = 1
+                return frame, alpha
+
+        boxes = {(X.OUT_H, X.OUT_W): (200, 300, 520, 900), (704, 400): (40, 44, 360, 444)}
+        person_box = (0.2, 0.15, 0.735, 0.8)  # out x 144-529: her only
+        out = X.Compositor(plate, ref, box, Two(boxes), person_box=person_box).frame(crop)
+        self.assertEqual(out[500, 360, 0], 80)  # her, from the model
+        self.assertEqual(out[500, 550, 0], 30)  # the mannequin inside the crop: the reference's, not the model's
+        self.assertEqual(out[500, 600, 0], 30)  # ... and outside the crop: not painted out of the plate
+        before = X.Compositor(plate, ref, box, Two(boxes)).frame(crop)
+        self.assertEqual(before[500, 550, 0], 80)  # without a box: the model's drawing, as before
+        self.assertEqual(before[500, 360, 0], 80)
 
     def test_compositor_table_line(self):
         plate, ref, box, matting, crop = self.scene()

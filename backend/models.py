@@ -4,6 +4,7 @@ Field names mirror database.py's `jobs` table columns 1:1 so JobOut is a
 near-direct serialization of a DB row — see database.py's init_db() for the
 authoritative schema.
 """
+import json
 from typing import Any, Optional
 
 from pydantic import BaseModel
@@ -43,6 +44,7 @@ class JobOut(BaseModel):
     keep_background: Optional[bool] = None
     auto_background: Optional[bool] = None
     table_line: Optional[float] = None
+    person_box: Optional[list[float]] = None  # fractions of the 5:9 frame [x0, y0, x1, y1]
     sharp_hands: Optional[bool] = None
     face_lock: Optional[bool] = None
     has_background: Optional[bool] = None
@@ -57,6 +59,7 @@ class JobOut(BaseModel):
             keep_background=bool(row.get("keep_background")) if wan2 else None,
             auto_background=bool(row.get("auto_background")) if wan2 else None,
             table_line=row.get("table_line") if wan2 else None,
+            person_box=json.loads(row["person_box"]) if wan2 and row.get("person_box") else None,
             sharp_hands=bool(row.get("sharp_hands")) if wan2 else None,
             face_lock=bool(row.get("face_lock", 1)) if wan2 else None,
             has_background=bool(row.get("background_path")) if wan2 else None,

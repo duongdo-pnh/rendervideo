@@ -13,7 +13,9 @@ Protocol over a UNIX socket, one JSON object per line:
   -> {"op": "status"}                      <- {"ok": true, "loaded": .., "busy": .., "vram_mb": ..}
   -> {"op": "render", "job_id": .., "image": .., "video": .., "out": .., "preset": "natural",
       "seed": 42, "keep_background": true, "auto_background": true, "background": null,
-      "table_line": null, "sharp_hands": true}
+      "table_line": null, "person_box": null, "sharp_hands": true}
+  person_box: [x0, y0, x1, y1] fractions of the 5:9 frame (null = the whole picture): only the person inside it is
+  animated, everything outside (a mannequin, a statue, other people) stays as in the picture.
   <- {"event": "progress", "stage": "load|plate|pose|render", "progress": 0.42, "message": ".."}  (many)
   <- {"event": "done", "frames": 901}  or  {"event": "error", "message": "..", "retryable": false}
 A render is cancelled when its client sends {"op": "cancel"} or simply disconnects (render_job.py
@@ -104,7 +106,7 @@ def _load(emit):
 def _plate(req, image, ref720, emit, cancelled):
     """The 720x1280 clean plate: the uploaded background as it is; else FireRed's picture (cached per reference,
     painted on a miss with ComfyUI stopped, ~8.5 min); else, or when FireRed fails, LaMa."""
-    matting = STATE["matting"]
+    matting, person = STATE["matting"], X.person_box(req.get("person_box"))
     if req.get("background"):
         emit("plate", 0.0, "Dùng nền sạch đã tải lên")
         return X.make_plate(ref720, matting, background=Image.open(req["background"]).convert("RGB"))
@@ -128,10 +130,10 @@ def _plate(req, image, ref720, emit, cancelled):
         else:
             emit("plate", 0.0, "Dùng lại nền sạch đã lưu")
         if raw is not None:
-            return X.make_plate(ref720, matting, raw=raw)
+            return X.make_plate(ref720, matting, raw=raw, person=person)
     else:
         emit("plate", 0.0, "Xoá người khỏi nền bằng LaMa")
-    return X.make_plate(ref720, matting, table_line=req.get("table_line"))
+    return X.make_plate(ref720, matting, table_line=req.get("table_line"), person=person)
 
 
 def _prepare(req, image, ref720, plate, job_in, cancelled):
@@ -143,23 +145,27 @@ def _prepare(req, image, ref720, plate, job_in, cancelled):
         raise ValueError("Không đọc được khung hình nào từ video mẫu.")
     segs = G.segments(total)
     matting, detector = STATE["matting"], STATE["detector"]
+    person = X.person_box(req.get("person_box"))
     if plate is not None:
         drv_box = X.driver_box(matting, X.driver_frames(video), cancelled)
         if cancelled():
             raise Cancelled
-        ref_box = X.reference_box(matting, ref720)
+        ref_box = X.reference_box(matting, ref720, person)
         if ref_box is None:
-            raise ValueError("Không tìm thấy người trong ảnh nhân vật.")
+            raise ValueError("Không tìm thấy người trong khung nhân vật đã chọn." if person
+                             else "Không tìm thấy người trong ảnh nhân vật.")
         ref640 = X.fit_render(image)
         wanted = set(X.EYE_FRAMES)
         samples = [f for i, f in zip(range(max(wanted) + 1), X.driver_frames(video)) if i in wanted]
-        sim = X.eye_similarity(detector, ref640, samples)
+        sim = X.eye_similarity(detector, ref640, samples, person)
         if sim is None:
             _log("no eyes found: aligning by the person's box")
             sim = X.person_similarity(drv_box, X.to_render(ref_box))
         s, tx, ty = sim
         box = X.crop_box(s, tx, ty, drv_box, ref_box)
-        pose = detector(ref640)  # the reference's spread arms painted out of what the model draws from
+        # the reference's spread arms painted out of what the model draws from (hers, not a mannequin's)
+        region = X.box_px(person, (X.RENDER_W, X.RENDER_H))
+        pose = detector(ref640) if region is None else detector(ref640, region=region)
         model_ref = X.hide_arms(ref720, plate, pose) if pose is not None else ref720
         size = (box[2], box[3])
     else:  # the model draws the whole frame, its own background
@@ -251,7 +257,8 @@ def _render(req, emit, cancelled):
             raise Cancelled
         emit("pose", 0.0, "Đang căn khung nhân vật theo video mẫu…")
         box, size, segs = _prepare(req, image, ref720, plate, job_in, cancelled)
-        look = X.reference_look(STATE["matting"], ref720, box, size)  # her colour in the picture, see X.Look
+        person = X.person_box(req.get("person_box"))
+        look = X.reference_look(STATE["matting"], ref720, box, size, person)  # her colour in the picture, see X.Look
         _release()
         _ensure_comfy(emit)  # stopped while FireRed painted
         emit("render", 0.0, "Đang render…")
@@ -260,7 +267,7 @@ def _render(req, emit, cancelled):
         n = len(kept)
 
         def frames():
-            compositor = X.Compositor(plate, ref720, box, STATE["matting"], req.get("table_line")) \
+            compositor = X.Compositor(plate, ref720, box, STATE["matting"], req.get("table_line"), person) \
                 if plate is not None else None
             for i, path in enumerate(kept):
                 if i % 16 == 0:
