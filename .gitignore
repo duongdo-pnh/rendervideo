@@ -97,6 +97,9 @@ temp_*.wav
 
 # --- SECRET / DB (KHÔNG bao giờ push: cookie đăng nhập Shopee + API key) ---
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
 *.sqlite
 *.sqlite3
 API_Shopee.txt
