@@ -485,11 +485,42 @@ def _frames(parts, width, height, clean, stats, interp=None, detail=None):
             cap.release()
 
 
+def graded_frames(cut, indices, width, height, clean=False):
+    """(i, khung đã chỉnh màu/vị trí/độ nét như plan_frames xuất) cho các khung `indices` (tăng dần) của một cut,
+    giải mã tuần tự: để lập kế hoạch chỗ nối trên đúng khung sẽ xuất."""
+    import cv2
+    want = set(indices)
+    if not want:
+        return
+    part = cut.part()
+    cap = cv2.VideoCapture(str(cut.clip))
+    try:
+        for i in range(max(want) + 1):
+            ok, frame = cap.read()
+            if not ok:
+                raise assemble.AssembleError(
+                    f"{Path(cut.clip).name} thiếu khung: cần {max(want) + 1}, chỉ đọc được {i}")
+            if frame.shape[:2] != (height, width):
+                raise assemble.AssembleError(
+                    f"{Path(cut.clip).name} có kích thước {frame.shape[1]}x{frame.shape[0]}, "
+                    f"khác các clip khác ({width}x{height})")
+            if i in want:
+                frame = adjust_detail(_grade(frame, i, cut.keep, part), cut.detail)
+                if clean:
+                    clean_green(frame)
+                yield i, frame
+    finally:
+        cap.release()
+
+
 def plan_frames(plan, width, height, clean=False, stats=None):
     """Khung xuất theo plan.frame_map (veo_source.joins). Mỗi clip giải mã tuần tự một lần; chỉ khung frame_map dùng
-    (và hai đầu khung bắc cầu) mới được chỉnh màu/vị trí/độ nét. Khung bắc cầu chỗ nối s đi từ khung keep-1 của clip
-    trước tới khung head của clip sau. null_plan cho đúng từng bit khung của _frames khi không chuyển chi tiết."""
+    (và hai đầu khung bắc cầu / chuyển chi tiết) mới được chỉnh màu/vị trí/độ nét. Khung bắc cầu chỗ nối s đi từ khung
+    keep-1 của clip trước tới khung head của clip sau; seam.handoff > 0: khung head..head+handoff-1 của clip sau
+    chuyển chi tiết từ joins.handoff_source (joins.render_seam). Không có cổng: mọi chỗ nối plan ghi handoff đều
+    chuyển. null_plan (handoff 0) cho đúng từng bit khung của _frames khi không chuyển chi tiết."""
     import cv2
+    from . import joins
     stats = {"cleaned_frames": 0} if stats is None else stats
     fmap = plan.frame_map
     need = [set() for _ in plan.cuts]
@@ -497,12 +528,15 @@ def plan_frames(plan, width, height, clean=False, stats=None):
         if e[0] != "bridge":
             need[e[0]].add(e[1])
     for s, seam in enumerate(plan.seams, 1):
-        if seam.bridge:
+        if seam.bridge or seam.handoff:
             need[s - 1].add(plan.cuts[s - 1].keep - 1)
             need[s].add(plan.cuts[s].head)
+    if any(seam.handoff for seam in plan.seams):
+        stats["handoff"] = sum(1 for seam in plan.seams if seam.handoff)
     pos, last, interp = 0, None, None
     for index, cut in enumerate(plan.cuts):
         seam = plan.seams[index - 1] if index else None
+        source = source_lap = None
         part = cut.part()
         stop = max(need[index]) + 1 if need[index] else 0
         if stop > cut.keep:
@@ -522,19 +556,26 @@ def plan_frames(plan, width, height, clean=False, stats=None):
                 frame = adjust_detail(_grade(frame, i, cut.keep, part), cut.detail)
                 if clean:
                     stats["cleaned_frames"] += int(clean_green(frame))
-                if i == cut.head and seam is not None and seam.bridge:
-                    if seam.method != "between":
+                if i == cut.head and seam is not None and (seam.bridge or seam.handoff):
+                    if seam.bridge and seam.method != "between":
                         raise assemble.AssembleError(f"plan: chưa hỗ trợ khung bắc cầu kiểu {seam.method}")
                     if last is None:
-                        raise assemble.AssembleError("plan: chỗ nối có khung bắc cầu nhưng clip trước không có khung")
+                        raise assemble.AssembleError("plan: chỗ nối cần khung cuối clip trước nhưng chưa có")
                     interp = interp or Interpolator(width, height)
                     for q in range(seam.bridge):
                         if pos < len(fmap) and fmap[pos] == ("bridge", index, q):
                             pos += 1
                             yield interp.between(last, frame, (q + 1) / (seam.bridge + 1))
+                    if seam.handoff:
+                        source = joins.handoff_source(interp, last, frame, seam)
+                        source_lap = _sharpness(source)
                 if pos < len(fmap) and fmap[pos] == (index, i):
                     pos += 1
-                    yield frame
+                    if seam is not None and seam.handoff and i - cut.head < seam.handoff:
+                        # khung nguồn cho chỗ nối sau vẫn là khung đã chỉnh chưa trộn (như joins.plan đã đo)
+                        yield joins.render_seam(interp, source, frame, i - cut.head, seam.handoff, source_lap)
+                    else:
+                        yield frame
                 if i == cut.keep - 1:
                     last = frame
         finally:

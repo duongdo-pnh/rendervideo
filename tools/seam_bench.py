@@ -19,8 +19,17 @@ Lệnh:
   check                                  kiểm tra file trong manifest còn đúng sha1, các bộ cặp đều tìm được clip
   measure --job N [--video V] [--plan P] [--align] [--raw] [--no-faces] --out DIR    đo một video -> DIR/job_N.json
   run [--jobs 37,38] [--videos DIR] [--plans DIR] [--align] --out DIR    đo các job bench rồi tổng hợp -> DIR/bench.json
-  render --db <bản sao jobs.db> [--jobs ..] [--compare] --out DIR     dựng lại từ clip thô bằng plan (render_plan)
-                                         -> DIR/job_N.mp4, plan_N.json, render_N.json (--compare: băm từng khung)
+  render --db <bản sao jobs.db> [--jobs ..] [--plan null|handoff] [--blend restore|vp|plain] [--k K]
+         [--swap clip_03.mp4=clip_02.mp4] [--compare] --out DIR
+                                         dựng lại từ clip thô bằng plan (render_plan) -> DIR/job_N.mp4, plan_N.json,
+                                         render_N.json. --plan null: bước 2 (không chuyển chi tiết); handoff (mặc
+                                         định): joins.plan. --blend/--k: đối chứng (VPblend, K cố định). --swap: dùng
+                                         clip khác thay một clip (cặp hai B từ cùng khung neo). --compare: null plan,
+                                         băm từng khung so với render._frames.
+  pairs --out DIR [--extra DIR ..]       bộ cặp D/M (manifest) tìm trong job_*.json đã đo -> DIR/pairs.json, kiểm
+                                         cổng bước 3 (jump_whole, pop, sharp_dip, ghost, |log2 sharp|)
+  strip --out DIR [--side DIR] [--extra DIR ..]   mọi mối nối thẳng, tốc độ thật 1x, -1 s..+2 s, đủ độ phân giải
+                                         (--side: video cũ đặt bên trái để so) -> DIR/direct_strip_1x.mp4
   aggregate --out DIR                    chỉ tổng hợp lại từ DIR/job_*.json
   calibrate --out DIR [--write-ext]      tính lại ngưỡng tự nhiên từ DIR/job_*.json, so với baseline
   contact --out DIR                      seams_contact.mp4: mỗi mối nối ±1 s có nhãn, để duyệt bằng mắt
@@ -350,9 +359,10 @@ def _agreement(a_labels, a_src, labels, srcidx, a_bounds, bounds, bridges):
             "bounds_plan": [int(b) for b in bounds], "bounds_ok": seam_ok}
 
 
-def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True):
+def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True, clip_faces=False):
     """Đo một video. nd=None: giữ số chưa làm tròn (để so với measure.py tới 1e-6). faces: chấm ghost bằng
-    face_id (ArcFace CPU) khi có model."""
+    face_id (ArcFace CPU) khi có model. clip_faces: clip thiếu qa.face_median (job agent_cuts) thì tự tính như
+    continuation.analyze để vẫn chấm được ghost."""
     cv2 = _cv2()
     J0 = man["jobs"][str(job)]
     jdir = VEO / str(job)
@@ -431,6 +441,7 @@ def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True)
             "match_b": _r(msim[p]) if msim is not None else None,
             "recorded_seams_at_prepace": seams_at[k] if seams_at and k < len(seams_at) else None,
             **metrics(p, J),
+            "sharp_dip": sharp_dip(S.lap_w, p, nd),
         })
     rng = np.random.default_rng(job)
     seam_frames = [x["frame"] for x in seams] + list(bounds)
@@ -438,7 +449,7 @@ def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True)
     rand = [{"job": job, "frame": int(t), "J": J, **metrics(int(t), J)}
             for t in sorted(rng.choice(cand, NRAND, replace=False)) for J in JS]
     if faces:
-        _ghosts(seams, video, jdir, used)
+        _ghosts(seams, video, jdir, used, clip_faces, keeps)
     series = {"d_face": np.round(S.d_face, 3).tolist(), "mag": np.round(S.mag, 3).tolist(),
               "lap_face": np.round(S.lap_f, 1).tolist(), "labels": labels.tolist(), "src_idx": srcidx.tolist()}
     if msim is not None:
@@ -507,20 +518,65 @@ def _frame_hashes(frames):
     return [hashlib.sha1(f.tobytes()).hexdigest() for f in frames]
 
 
-def render_job(db, job_id, out, man, compare=False):
-    """Dựng lại job từ clip thô bằng null plan (bước 2): out/job_N.mp4, out/plan_N.json, out/render_N.json.
-    compare: băm từng khung plan_frames, render._frames hôm nay (tắt chuyển chi tiết) và _frames nguyên bản."""
+def _vp_mix(moved, frame, w, source_lap):
+    """Đối chứng VPblend (generation-overlap): tần số thấp trộn tuyến tính, tần số cao (x - Gauss σ2) trộn rồi chia
+    sqrt(w_a² + w_b²) để giữ phương sai; không làm nét lại."""
+    cv2 = _cv2()
+    a, b = moved.astype(np.float32), frame.astype(np.float32)
+    la, lb = cv2.GaussianBlur(a, (0, 0), 2.0), cv2.GaussianBlur(b, (0, 0), 2.0)
+    hp = ((1 - w) * (a - la) + w * (b - lb)) / np.sqrt((1 - w) ** 2 + w ** 2)
+    return np.clip((1 - w) * la + w * lb + hp + 0.5, 0, 255).astype(np.uint8)
+
+
+def _plain_mix(moved, frame, w, source_lap):
+    """Đối chứng: chỉ trộn, không làm nét lại."""
+    return _cv2().addWeighted(moved, 1 - w, frame, w, 0)
+
+
+MIXES = {"restore": None, "vp": _vp_mix, "plain": _plain_mix}
+
+
+def _swap(job, swap):
+    """swap "clip_03.mp4=clip_02.mp4": bỏ clip trước dấu =, dùng clip sau (giữ thứ tự tạo)."""
+    old, new = swap.split("=")
+    files = [c["file"] for c in job["clips"]]
+    if old not in files or new not in files:
+        raise SystemExit(f"job {job['id']}: không có {old} hoặc {new}")
+    for c in job["clips"]:
+        if c["file"] == old:
+            c["use"] = False
+        elif c["file"] == new:
+            c["use"] = True
+    return job
+
+
+def render_job(db, job_id, out, man, compare=False, kind="handoff", blend="restore", k=None, swap=None):
+    """Dựng lại job từ clip thô: out/job_N.mp4, out/plan_N.json, out/render_N.json. kind "null": null plan (bước 2);
+    "handoff": joins.plan (bước 3, chuyển chi tiết mọi chỗ nối). blend/k: đối chứng (VPblend/chỉ trộn, K cố định).
+    compare: băm từng khung plan_frames của null plan, render._frames hôm nay (tắt chuyển chi tiết) và nguyên bản."""
+    from contextlib import nullcontext
     from unittest.mock import patch
     from veo_source import joins, render
     _cv2()
     job = load_job(db, job_id)
+    if swap:
+        job = _swap(job, swap)
     parts = job_parts(job)
-    plan = joins.null_plan(parts, target=man["jobs"][str(job_id)].get("target_frames"))
+    target = man["jobs"][str(job_id)].get("target_frames")
+    chosen = []
+    if kind == "null":
+        plan = joins.null_plan(parts, target=target)
+    else:
+        plan = joins.plan(parts, target=target, clean=job["settings"].get("clean_logo"), fixed_k=k, report=chosen)
     _write(out / f"plan_{job_id}.json", plan.to_json())
-    info = render.render_plan(plan, out / f"job_{job_id}.mp4", job["settings"])
+    mix = MIXES[blend]
+    with patch.object(joins, "_mix", mix) if mix else nullcontext():
+        info = render.render_plan(plan, out / f"job_{job_id}.mp4", job["settings"])
     info.pop("plan")
-    res = {"job": job_id, "info": info, "video_sha1": sha1(out / f"job_{job_id}.mp4")}
+    res = {"job": job_id, "plan_kind": kind, "blend": blend, "fixed_k": k, "swap": swap, "handoff": chosen,
+           "info": info, "video_sha1": sha1(out / f"job_{job_id}.mp4")}
     if compare:
+        plan = joins.null_plan(parts, target=target)
         w, h = info["width"], info["height"]
         new = _frame_hashes(render.plan_frames(plan, w, h, job["settings"].get("clean_logo")))
         detail = render.detail_levels(parts) if len(parts) > 1 else []
@@ -539,9 +595,31 @@ def render_job(db, job_id, out, man, compare=False):
     return res
 
 
-def _ghosts(seams, video, jdir, used):
+def sharp_dip(lap_w, p, nd=3):
+    """Độ nét (Laplacian cả khung) thấp nhất từ khung cuối A tới p+12 so với median đuôi A [p-24, p-5): khung trộn
+    hai bản vẽ mềm đi (cùng cửa sổ perception-first/exp.py phần D)."""
+    lo, hi = lap_w[max(0, p - 24):max(1, p - 5)], lap_w[max(0, p - 1):p + 13]
+    if not len(lo) or not len(hi):
+        return None
+    return _r(float(np.min(hi)) / max(float(np.median(lo)), 1e-6), nd)
+
+
+_FACE_MED = {}
+
+
+def _clip_face_median(path, original, keep):
+    """face_median như continuation.analyze (face_curve mỗi FACE_EVERY khung trong keep khung đầu)."""
+    key = (str(path), int(keep))
+    if key not in _FACE_MED:
+        from veo_source import continuation
+        curve = continuation.face_curve(path, original, int(keep), lambda: None)
+        _FACE_MED[key] = round(float(np.median(curve)), 3) if curve else None
+    return _FACE_MED[key]
+
+
+def _ghosts(seams, video, jdir, used, clip_faces=False, keeps=None):
     """ghost: face_id khung p+4..p+8 so với median face_id (qa.face_median) của hai clip. Không có model/ảnh gốc
-    thì để None (không cờ)."""
+    thì để None (không cờ). clip_faces: thiếu qa.face_median thì tính từ clip (ghi ghost_medians = "computed")."""
     original = jdir / "input.jpg"
     want = {s["frame"] + d: None for s in seams for d in sm.GHOST_FRAMES}
     for t, f in enumerate(sm.read_frames(video)):
@@ -554,6 +632,12 @@ def _ghosts(seams, video, jdir, used):
         ids = sm.face_ids([want[s["frame"] + d] for d in sm.GHOST_FRAMES if want.get(s["frame"] + d) is not None],
                           original if original.exists() else None)
         meds = [(byfile[s[k]]["qa"] or {}).get("face_median") for k in ("clip_a", "clip_b")]
+        if clip_faces and ids and None in meds and original.exists():
+            keep = dict(zip([c["file"] for c in used], keeps or []))
+            meds = [m if m is not None else _clip_face_median(jdir / "clips" / s[k], original,
+                                                              keep.get(s[k]) or 192)
+                    for m, k in zip(meds, ("clip_a", "clip_b"))]
+            s["ghost_medians"] = "computed"
         lo, g = sm.ghost(ids or [], meds)
         s["face_id_min"], s["ghost"] = _r(lo), _r(g)
 
@@ -591,7 +675,7 @@ def calibrate_jobs(jobs):
 SEAM_COLS = ["job", "seam", "frame", "clip_a", "clip_b", "model_a", "model_b", "kind", "join_frames", "jump_whole",
              "jump_face", "jump_at", "d12_face", "field_cos", "speed_ratio", "freeze_n", "slow_min", "sharp_face",
              "sharp_whole", "a_tail", "b_head", "b_late", "stall_after", "sharp_b0_vs_a", "sharp_b12_vs_b0",
-             "inner_rev", "inner_at", "pop", "pop_face", "face_id_min", "ghost"]
+             "inner_rev", "inner_at", "pop", "pop_face", "face_id_min", "ghost", "sharp_dip"]
 
 
 def aggregate(jobs, nat, label="bench"):
