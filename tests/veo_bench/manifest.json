@@ -1,0 +1,3135 @@
+{
+ "bench_jobs": [
+  37,
+  38,
+  39,
+  41,
+  42,
+  43,
+  44,
+  45
+ ],
+ "calib_jobs": [
+  27,
+  28,
+  29,
+  31,
+  32,
+  37,
+  38,
+  39,
+  41,
+  42,
+  43,
+  44,
+  45
+ ],
+ "fps": 24,
+ "jobs": {
+  "27": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.166,
+      "face_median": null,
+      "keep_frames": 188,
+      "motion": 0.44,
+      "ok": true,
+      "start": 0.93
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "0c3543e6e8bd189de8dbc82f433eb996a4867125",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.201,
+      "face_median": null,
+      "keep_frames": 192,
+      "motion": 0.81,
+      "ok": true,
+      "start": 0.9
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "86fb58b9dcdee163af0c7fd89dac0c5da6b720fd",
+     "start": "clips/clip_01.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.18,
+      "face_median": null,
+      "keep_frames": 176,
+      "motion": 0.5,
+      "ok": true,
+      "start": 0.71
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "d93d1959303d8c29ee01b199dd0feadce4b37696",
+     "start": "clips/clip_02.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.261,
+      "face_median": null,
+      "keep_frames": 192,
+      "motion": 0.78,
+      "ok": true,
+      "start": 1.04
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "cc7aa6e958ad86c11dc052958418c1092eff15eb",
+     "start": "clips/clip_03.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 759,
+    "pace": {},
+    "seams": [
+     {
+      "after": 0.84,
+      "before": 0.84,
+      "clip": "clip_02.mp4"
+     },
+     {
+      "after": 0.7,
+      "before": 0.7,
+      "clip": "clip_03.mp4"
+     },
+     {
+      "after": 1.93,
+      "before": 1.93,
+      "clip": "clip_04.mp4"
+     }
+    ],
+    "seams_at": null,
+    "sha1": "19ca5b4c1bc8de4f22eff754d8c4815fd6a31d52",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "28": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.196,
+      "face_median": null,
+      "keep_frames": 190,
+      "motion": 1.0,
+      "ok": false,
+      "start": 0.92
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "071e70d71a0ca64c81cef0c4f267c28ce412dbce",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.15,
+      "face_median": null,
+      "keep_frames": 189,
+      "motion": 0.59,
+      "ok": true,
+      "start": 0.94
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "9ef65eb068bfdab9933f002e0189fecc3c520a31",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.221,
+      "face_median": null,
+      "keep_frames": 180,
+      "motion": 0.69,
+      "ok": true,
+      "start": 1.0
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "9190eb5ee91f5ea70ac4ef3d39cc25017235c09a",
+     "start": "clips/clip_02.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.232,
+      "face_median": null,
+      "keep_frames": 188,
+      "motion": 0.6,
+      "ok": true,
+      "start": 0.85
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "ec424128e9e4e3a9916d8875abb101f759319d42",
+     "start": "clips/clip_03.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.278,
+      "face_median": null,
+      "keep_frames": 175,
+      "motion": 0.58,
+      "ok": true,
+      "start": 0.69
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "19dd6a96a6f0deead6cac8f08e5340cc04c4bcfc",
+     "start": "clips/clip_04.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 739,
+    "pace": {},
+    "seams": [
+     {
+      "after": 2.18,
+      "before": 2.18,
+      "clip": "clip_03.mp4"
+     },
+     {
+      "after": 0.82,
+      "before": 0.82,
+      "clip": "clip_04.mp4"
+     },
+     {
+      "added_frames": 3,
+      "after": 0.89,
+      "before": 3.57,
+      "clip": "clip_05.mp4",
+      "cut_head": 0,
+      "cut_tail": 0
+     }
+    ],
+    "seams_at": null,
+    "sha1": "f669d24c0b363da3b59b60617bd13111520f4931",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "29": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.212,
+      "face_median": 0.742,
+      "keep_frames": 189,
+      "motion": 0.47,
+      "ok": true,
+      "start": 0.99
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "1d7012687d874bca388e4ee60a677524254432a5",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.272,
+      "face_median": 0.6,
+      "keep_frames": 189,
+      "motion": 0.47,
+      "ok": true,
+      "start": 0.79
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "7f35b59e707ff4bc24da116aa59a39fb34d4a54d",
+     "start": "clips/clip_01.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.286,
+      "face_median": 0.686,
+      "keep_frames": 191,
+      "motion": 0.53,
+      "ok": true,
+      "start": 0.8
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "219e9165d299444c119fdc13a77fb715eeeddcbc",
+     "start": "clips/clip_02.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.284,
+      "face_median": 0.625,
+      "keep_frames": 190,
+      "motion": 0.51,
+      "ok": true,
+      "start": 1.02
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "85635e1afb7b974ea686b11fc4b0832a365353e9",
+     "start": "clips/clip_03.regen.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 750,
+    "pace": {
+     "cut_frames": 27,
+     "duration": 31.25,
+     "frames": 750,
+     "frames_interpolated": 676,
+     "max_shift": 5.25
+    },
+    "seams": [
+     {
+      "after": 0.87,
+      "before": 0.87,
+      "clip": "clip_02.mp4"
+     },
+     {
+      "after": 0.65,
+      "before": 0.65,
+      "clip": "clip_03.mp4"
+     },
+     {
+      "after": 1.14,
+      "before": 1.14,
+      "clip": "clip_04.mp4"
+     }
+    ],
+    "seams_at": null,
+    "sha1": "3deb6166a4fb17019f27a6fb8ae5bcb517dae93f",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "31": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.188,
+      "face_median": 0.647,
+      "keep_frames": 187,
+      "motion": 0.9,
+      "ok": false,
+      "start": 1.85
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "3d8f4308a9c682c3a9eb158f182363c1b55457b6",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.189,
+      "face_median": 0.72,
+      "keep_frames": 184,
+      "motion": 0.68,
+      "ok": true,
+      "start": 1.84
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "fe6566f4fefc655bcb7303148228b19883792fce",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.217,
+      "face_median": 0.628,
+      "keep_frames": 175,
+      "motion": 0.66,
+      "ok": true,
+      "start": 1.52
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "a69f9577c1da4383eba1dcc513a135b366afc478",
+     "start": "clips/clip_02.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.224,
+      "face_median": 0.603,
+      "keep_frames": 192,
+      "motion": 0.53,
+      "ok": false,
+      "start": 1.58
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "a4b7578136ed77cbade09226ff9969aa956a9a0e",
+     "start": "clips/clip_03.regen.png",
+     "use": false
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.225,
+      "face_median": 0.589,
+      "keep_frames": 192,
+      "motion": 0.64,
+      "ok": false,
+      "start": 1.51
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "8a31cf741330c59ae1891edb24bbc96a5a3377d7",
+     "start": "clips/clip_03.regen.png",
+     "use": false
+    },
+    {
+     "file": "clip_06.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.233,
+      "face_median": 0.561,
+      "keep_frames": 192,
+      "motion": 0.67,
+      "ok": false,
+      "start": 1.66
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "9178206390e2ff873e77cc2267782ce684d3e0dd",
+     "start": "clips/clip_03.regen.png",
+     "use": false
+    },
+    {
+     "file": "clip_07.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.27,
+      "face_median": 0.543,
+      "keep_frames": 176,
+      "motion": 0.61,
+      "ok": true,
+      "start": 1.5
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "0fbb0fd52aa9bc5eec9e3c6dc850e3480b4b08ee",
+     "start": "clips/clip_03.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_08.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.285,
+      "face_median": 0.568,
+      "keep_frames": 180,
+      "motion": 0.53,
+      "ok": true,
+      "start": 1.67
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "482cc269773f3076706fb30a628cae636451b8df",
+     "start": "clips/clip_07.regen.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 708,
+    "pace": {
+     "cut_frames": 21,
+     "duration": 29.5,
+     "frames": 708,
+     "frames_interpolated": 666,
+     "max_shift": 7.19
+    },
+    "seams": [
+     {
+      "added_frames": 3,
+      "after": 0.76,
+      "before": 3.03,
+      "clip": "clip_03.mp4",
+      "cut_head": 0,
+      "cut_tail": 0
+     },
+     {
+      "after": 0.71,
+      "before": 0.71,
+      "clip": "clip_07.mp4"
+     },
+     {
+      "after": 0.67,
+      "before": 0.67,
+      "clip": "clip_08.mp4"
+     }
+    ],
+    "seams_at": null,
+    "sha1": "fd5fc08c479ba08a3b4e8d41ed8f0fa2df81795e",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "32": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.155,
+      "face_median": 0.811,
+      "keep_frames": 185,
+      "motion": 0.77,
+      "ok": true,
+      "start": 0.92
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "a65437108683f9d6c6ff31985408b4c19eed6df3",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.233,
+      "face_median": 0.677,
+      "keep_frames": 192,
+      "motion": 0.64,
+      "ok": true,
+      "start": 0.68
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "afe7f711b1521506313d4afd001cdd87f1c25081",
+     "start": "clips/clip_01.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.157,
+      "face_median": 0.661,
+      "keep_frames": 191,
+      "motion": 0.59,
+      "ok": true,
+      "start": 0.82
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "109d4dbb028beace8d17d70506dbc69edc1ca7c0",
+     "start": "clips/clip_02.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.212,
+      "face_median": 0.582,
+      "keep_frames": 190,
+      "motion": 0.45,
+      "ok": true,
+      "start": 0.89
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "6a06b71a9db0844a5377598d9ba51ca75bc49aef",
+     "start": "clips/clip_03.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 750,
+    "pace": {
+     "cut_frames": 22,
+     "duration": 31.25,
+     "frames": 750,
+     "frames_interpolated": 673,
+     "max_shift": 5.54
+    },
+    "seams": [
+     {
+      "after": 0.47,
+      "before": 0.47,
+      "clip": "clip_02.mp4"
+     },
+     {
+      "after": 0.7,
+      "before": 0.7,
+      "clip": "clip_03.mp4"
+     },
+     {
+      "added_frames": 3,
+      "after": 0.98,
+      "before": 3.91,
+      "clip": "clip_04.mp4",
+      "cut_head": 0,
+      "cut_tail": 0
+     }
+    ],
+    "seams_at": null,
+    "sha1": "c88062902dfa91bfa8cab93650fcbc266d20a5ec",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "37": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.138,
+      "face_median": 0.512,
+      "keep_frames": 181,
+      "motion": 0.72,
+      "ok": false,
+      "start": 1.8
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "b03179a1c76a9e0f4f45b8c540d59192f6bc0c5e",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.132,
+      "face_median": 0.44,
+      "keep_frames": 192,
+      "motion": 0.57,
+      "ok": true,
+      "start": 1.82
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "6889b9a97e722d0ef87a6c4a85882aa41481b867",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.154,
+      "face_median": 0.5,
+      "keep_frames": 190,
+      "motion": 0.86,
+      "ok": true,
+      "start": 1.51
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "aac0a91bcd384148c468ebf4d08e24c3ef6a087f",
+     "start": "clips/clip_02.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.184,
+      "face_median": 0.299,
+      "keep_frames": 190,
+      "motion": 0.87,
+      "ok": true,
+      "start": 1.56
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "3d293d5e20e936e6b08bb2c430b8cd2789f76158",
+     "start": "clips/clip_03.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.254,
+      "face_median": 0.272,
+      "keep_frames": 191,
+      "motion": 0.84,
+      "ok": true,
+      "start": 1.4
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "2d4e17b0e43cddcd8b476ab675aaae4299a6baec",
+     "start": "clips/clip_04.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 703,
+    "pace": {
+     "cut_frames": 53,
+     "duration": 29.292,
+     "frames": 703,
+     "frames_interpolated": 269,
+     "max_shift": 4.63
+    },
+    "seams": [
+     {
+      "added_frames": 0,
+      "after": 0.76,
+      "before": 0.49,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_03.mp4",
+      "cut_head": 6,
+      "cut_tail": 0,
+      "reason": "Clip A ends at normal speed (x1.0) with no slowdown, so no tail frames need cutting. Clip B stalls at x0.4-x0.5 across B2-B6, so dropping B1-B6 enters smoothly at B7 (x0.7-x0.8) with a matching pose requiring no bridge frames."
+     },
+     {
+      "added_frames": 0,
+      "after": 0.61,
+      "before": 0.37,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_04.mp4",
+      "cut_head": 5,
+      "cut_tail": 0,
+      "reason": "Clip A maintains steady normal motion (x1.1-x1.2) through A-1, so no tail cut is needed. Clip B slows to x0.5-x0.6 in B3-B5, so dropping B1-B5 enters cleanly at B6 (x0.7) with an almost identical pose and expression, needing no bridge frames."
+     },
+     {
+      "added_frames": 1,
+      "after": 2.42,
+      "before": 1.84,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_05.mp4",
+      "cut_head": 8,
+      "cut_tail": 0,
+      "reason": "Clip A ends steadily at x0.8-x1.0 through A-1, so no tail frames need cutting. Clip B starts with a prolonged slowdown (x0.4-x0.5) across B1-B8; dropping 8 head frames enters at B9 (x0.6-x0.7) with a matching pose, requiring no bridge frames."
+     }
+    ],
+    "seams_at": null,
+    "sha1": "9a0f1d02fec3fd7a10de3b32c3d83b8ad0effc7a",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "38": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.191,
+      "face_median": 0.679,
+      "keep_frames": 191,
+      "motion": 0.64,
+      "ok": true,
+      "start": 1.87
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "3cf16233ffbc7879d977f3982d0056b89ad5dabb",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.235,
+      "face_median": 0.66,
+      "keep_frames": 192,
+      "motion": 0.58,
+      "ok": true,
+      "start": 1.57
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "f10802998ccf1827924fb98230185844aa362e60",
+     "start": "clips/clip_01.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.183,
+      "face_median": 0.601,
+      "keep_frames": 184,
+      "motion": 0.43,
+      "ok": false,
+      "start": 1.84
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "7d55d930422ccea9e2f87e20d99f9d9872ddb6ae",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.154,
+      "face_median": 0.729,
+      "keep_frames": 149,
+      "motion": 0.43,
+      "ok": true,
+      "start": 1.85
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "942a50a95ceae0a8b80f9c1775960e89e3608694",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.174,
+      "face_median": 0.667,
+      "keep_frames": 191,
+      "motion": 0.5,
+      "ok": true,
+      "start": 1.58
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "dd9ca0c16b30957866a0315c06c8c1724e012857",
+     "start": "clips/clip_04.regen.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 684,
+    "pace": {
+     "cut_frames": 57,
+     "duplicates_avoided": 16,
+     "duration": 28.5,
+     "frames": 684,
+     "frames_interpolated": 295,
+     "max_shift": 6.77
+    },
+    "seams": [
+     {
+      "after": 0.69,
+      "agent_rejected": "Clip A maintains normal speed through A-1 (x1.6), so no tail cut is needed. Clip B is nearly frozen from B1 to B11 (x0.2-x0.4) before resuming normal motion at B12 (x0.9). Dropping B1-B11 and adding 2 bridge frames smoothly transitions the slight mouth/expression change from A-1 to B12. — bỏ: điểm 0.73, cách cục bộ 0.00",
+      "before": 0.69,
+      "clip": "clip_02.mp4",
+      "motion_after": 0.86,
+      "motion_before": 0.86
+     },
+     {
+      "added_frames": 0,
+      "after": 1.85,
+      "before": 1.8,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_04.mp4",
+      "cut_head": 6,
+      "cut_tail": 0,
+      "motion_after": 1.26,
+      "motion_before": 1.08,
+      "reason": "Clip A ends at normal speed through A-1 (x1.2), so no tail cut is needed. Clip B starts slowly from B1 to B6 (x0.2-x0.5) and resumes normal speed at B7 (x0.8). Dropping B1-B6 removes the pause, and 5 bridge frames help smooth the noticeable arm and head pose difference between A-1 and B7."
+     },
+     {
+      "after": 0.88,
+      "agent_rejected": "Clip A slows slightly in its last 4 frames (A-4 to A-1 at x0.6-x0.7), so cutting 4 tail frames ends it on A-5 (x0.9). Clip B is stalled from B1 to B10 (x0.1-x0.6) and resumes normal speed at B11 (x1.4). Dropping B1-B10 with 2 bridge frames smoothly bridges the minor expression change from A-5 to B11 — bỏ: điểm 1.25, cách cục bộ 0.13",
+      "before": 0.88,
+      "clip": "clip_05.mp4",
+      "motion_after": 1.63,
+      "motion_before": 1.63
+     }
+    ],
+    "seams_at": [
+     194,
+     395,
+     547
+    ],
+    "sha1": "53738efde6e2815b53f3f6b88005ec24151136e2",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "39": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.143,
+      "face_median": 0.512,
+      "keep_frames": 190,
+      "motion": 0.71,
+      "ok": true,
+      "start": 1.79
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "e1c0805a355d09e11baa9e2032d48b4e9d3e3f08",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.18,
+      "face_median": 0.426,
+      "keep_frames": 189,
+      "motion": 0.71,
+      "ok": true,
+      "start": 1.46
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "1c655574da148a3cbcc310d6566317724f9c254b",
+     "start": "clips/clip_01.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.192,
+      "face_median": 0.415,
+      "keep_frames": 192,
+      "motion": 0.81,
+      "ok": true,
+      "start": 1.6
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "cdc365aefc70d942a7b8cfef1a0ce8499daf80d6",
+     "start": "clips/clip_02.regen.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.211,
+      "face_median": 0.298,
+      "keep_frames": 185,
+      "motion": 0.74,
+      "ok": true,
+      "start": 1.61
+     },
+     "regen": true,
+     "restart": false,
+     "returns": null,
+     "sha1": "c40620648de15b33cd81fb185318cf1324834180",
+     "start": "clips/clip_03.regen.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "regen_frames": true,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 710,
+    "pace": {
+     "cut_frames": 64,
+     "duplicates_avoided": 11,
+     "duration": 29.583,
+     "frames": 710,
+     "frames_interpolated": 306,
+     "max_shift": 5.5
+    },
+    "seams": [
+     {
+      "after": 0.29,
+      "before": 0.29,
+      "by": "agent",
+      "clip": "clip_02.mp4",
+      "motion_after": 1.46,
+      "motion_before": 1.46,
+      "option": 1,
+      "options": 4,
+      "reason": "All options are clean and continuous; option 1 has a sharp +6 in-between frame with consistent pose, hands, face, and outfit, and is the lowest option number."
+     },
+     {
+      "after": 0.55,
+      "before": 0.55,
+      "by": "agent",
+      "clip": "clip_03.mp4",
+      "motion_after": 1.05,
+      "motion_before": 1.05,
+      "option": 1,
+      "options": 4,
+      "reason": "Clean +6 in-between frame and smooth pose/expression continuity without the red text pop-up seen in option 2 B4; tied with options 3 and 4 so lowest number chosen."
+     },
+     {
+      "after": 0.41,
+      "before": 0.41,
+      "by": "agent",
+      "clip": "clip_04.mp4",
+      "motion_after": 0.98,
+      "motion_before": 0.98,
+      "option": 1,
+      "options": 4,
+      "reason": "Smooth, continuous pose and expression through a clean +6 in-between frame with no ghosting or artifacts; tied with other options so lowest number chosen."
+     }
+    ],
+    "seams_at": [
+     193,
+     388,
+     586
+    ],
+    "sha1": "a0929e9ce5815b5cf75e0827213a87cf09d6d7ae",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "41": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.118,
+      "face_median": 0.552,
+      "keep_frames": 187,
+      "motion": 0.47,
+      "ok": true,
+      "start": 4.05
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "a3097ae910df13473f6ce903187867ee5b165d6e",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.166,
+      "face_median": 0.384,
+      "keep_frames": 192,
+      "motion": 0.5,
+      "ok": true,
+      "start": 3.22
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "35e8c53c636f8badc2f00e5e1fe768518352c7ef",
+     "start": "clips/clip_01.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.177,
+      "face_median": 0.332,
+      "keep_frames": 189,
+      "motion": 0.55,
+      "ok": true,
+      "start": 2.89
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "bb1c22d17196c35efe8327073c82b768d9de4f10",
+     "start": "clips/clip_02.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.176,
+      "face_median": 0.28,
+      "keep_frames": 186,
+      "motion": 0.29,
+      "ok": true,
+      "start": 3.0
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "c83546001589081552e4334f2137e63bf3ba4779",
+     "start": "clips/clip_03.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "omni",
+    "outputs": 1,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 726,
+    "pace": {
+     "cut_frames": 38,
+     "duplicates_avoided": 11,
+     "duration": 30.25,
+     "frames": 726,
+     "frames_interpolated": 332,
+     "max_shift": 4.61
+    },
+    "seams": [
+     {
+      "after": 0.62,
+      "before": 0.62,
+      "by": "agent",
+      "clip": "clip_02.mp4",
+      "motion_after": 1.21,
+      "motion_before": 1.21,
+      "option": 1,
+      "options": 4,
+      "reason": "Cleanest +6 in-between frame with open eyes, sharp face and hands, and smooth continuous pose from A-1 to B1 without the eye-closing/blur seen in options 2-4."
+     },
+     {
+      "added_frames": 3,
+      "after": 0.95,
+      "before": 3.79,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_03.mp4",
+      "cut_head": 0,
+      "cut_tail": 0,
+      "motion_after": 0.96,
+      "motion_before": 1.51,
+      "option": 1,
+      "options": 4,
+      "reason": "Smooth, continuous hand and body position with a clean +3 in-between frame and no ghosting; all options look equally good so choosing the lowest option number."
+     },
+     {
+      "added_frames": 3,
+      "after": 1.1,
+      "before": 4.39,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_04.mp4",
+      "cut_head": 0,
+      "cut_tail": 0,
+      "motion_after": 1.19,
+      "motion_before": 2.14,
+      "option": 1,
+      "options": 4,
+      "reason": "Clean +3 in-between frame with sharp face, eyes, and hands and smooth continuity across the cut; all options look equally good so choosing the lowest option number."
+     }
+    ],
+    "seams_at": [
+     190,
+     386,
+     578
+    ],
+    "sha1": "e5f4b781cd3b87a5331f75fe1e5262e2d82baf8a",
+    "source": "source.mp4"
+   },
+   "target_frames": 696,
+   "target_seconds": 29.0
+  },
+  "42": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.141,
+      "face_median": 0.595,
+      "keep_frames": 191,
+      "motion": 0.76,
+      "ok": true,
+      "start": 1.82
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "a8512b4125a2d43c8340a2d735166cfdfb24ff12",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.194,
+      "face_median": 0.26,
+      "keep_frames": 189,
+      "motion": 0.72,
+      "ok": true,
+      "start": 1.48
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "7336564897db6bff1c71fb97332cd5d924b630bd",
+     "start": "clips/clip_01.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": true,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.051,
+      "face_median": 0.6,
+      "keep_frames": 192,
+      "motion": 0.58,
+      "ok": true,
+      "start": 3.12
+     },
+     "regen": false,
+     "restart": false,
+     "returns": "input.jpg",
+     "sha1": "234a011230184f449ebafb330f690629744e9e2e",
+     "start": "clips/clip_02.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.122,
+      "face_median": 0.505,
+      "keep_frames": 192,
+      "motion": 0.53,
+      "ok": false,
+      "start": 1.81
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "6e16b93d3f5370a0b9a2d654d1e8069bed858b7f",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.136,
+      "face_median": 0.534,
+      "keep_frames": 177,
+      "motion": 0.5,
+      "ok": true,
+      "start": 1.79
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "16eb3a3fccb678c7aa4741bcf1b5c192c5afec3a",
+     "start": "input.jpg",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "final_model": "omni",
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 720,
+    "pace": {
+     "cut_frames": 73,
+     "duplicates_avoided": 9,
+     "duration": 30.0,
+     "frames": 720,
+     "frames_interpolated": 283,
+     "max_shift": 3.74,
+     "stretched": 1.036
+    },
+    "seams": [
+     {
+      "added_frames": 3,
+      "after": 0.51,
+      "before": 2.01,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_02.mp4",
+      "cut_head": 0,
+      "cut_tail": 1,
+      "motion_after": 1.55,
+      "motion_before": 2.14,
+      "option": 1,
+      "options": 4,
+      "reason": "Smooth, continuous pose with hands clasped in front and a clean +3 in-between frame with no ghosting or morphing; all options look equally clean so the lowest option number is chosen."
+     },
+     {
+      "after": 0.69,
+      "before": 0.69,
+      "clip": "clip_03.mp4",
+      "motion_after": 1.39,
+      "motion_before": 1.39
+     },
+     {
+      "after": 0.46,
+      "before": 0.46,
+      "by": "agent",
+      "clip": "clip_05.mp4",
+      "motion_after": 2.34,
+      "motion_before": 2.34,
+      "option": 1,
+      "options": 4,
+      "reason": "Steady hand gestures and facial expression across the join with a clean +12 in-between frame and no artifacts; all options look equally good so the lowest option number is chosen."
+     }
+    ],
+    "seams_at": [
+     192,
+     384,
+     585
+    ],
+    "sha1": "1c832746b5c40ae61e9a7e51d8a56a97f25470af",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "43": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.155,
+      "face_median": 0.435,
+      "keep_frames": 180,
+      "motion": 0.66,
+      "ok": true,
+      "start": 1.85
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "630246d03480c7ba276f2bdc8b33a4f986d2d40b",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": true,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.059,
+      "face_median": 0.676,
+      "keep_frames": 192,
+      "motion": 0.6,
+      "ok": true,
+      "start": 3.22
+     },
+     "regen": false,
+     "restart": false,
+     "returns": "input.jpg",
+     "sha1": "b83b94782c71fe2dea3147333d0ce10f860a25e2",
+     "start": "clips/clip_01.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.171,
+      "face_median": 0.345,
+      "keep_frames": 181,
+      "motion": 0.71,
+      "ok": false,
+      "start": 1.86
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "0bc2791a7605ba34f2a5bfcf28f65d7f9a174417",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.133,
+      "face_median": 0.497,
+      "keep_frames": 192,
+      "motion": 0.69,
+      "ok": true,
+      "start": 1.89
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "d03141f13b129a8768f2165f2fce21e620394801",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": true,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.065,
+      "face_median": 0.561,
+      "keep_frames": 192,
+      "motion": 0.52,
+      "ok": true,
+      "start": 2.83
+     },
+     "regen": false,
+     "restart": false,
+     "returns": "input.jpg",
+     "sha1": "0aeea773c818cb9a08af9ce986267c9381bd1f87",
+     "start": "clips/clip_04.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "final_model": "omni",
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 720,
+    "pace": {
+     "cut_frames": 78,
+     "duplicates_avoided": 16,
+     "duration": 30.0,
+     "frames": 720,
+     "frames_interpolated": 294,
+     "max_shift": 5.05,
+     "stretched": 1.0315
+    },
+    "seams": [
+     {
+      "after": 0.62,
+      "before": 0.62,
+      "clip": "clip_02.mp4",
+      "motion_after": 1.1,
+      "motion_before": 1.1
+     },
+     {
+      "after": 0.38,
+      "before": 0.38,
+      "clip": "clip_04.mp4",
+      "motion_after": 1.4,
+      "motion_before": 1.4
+     },
+     {
+      "added_frames": 3,
+      "after": 1.23,
+      "before": 4.93,
+      "by": "agent",
+      "changed": true,
+      "clip": "clip_05.mp4",
+      "cut_head": 0,
+      "cut_tail": 0,
+      "motion_after": 1.14,
+      "motion_before": 2.25,
+      "option": 1,
+      "options": 4,
+      "reason": "All four options show a very steady pose with clean +3 in-between frames and consistent face, hands, and outfit; option 1 is chosen as the lowest-numbered equally good option."
+     }
+    ],
+    "seams_at": [
+     183,
+     384,
+     584
+    ],
+    "sha1": "059774bce2a5faf8e41bbc26819e587e28d34473",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "44": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.16,
+      "face_median": 0.518,
+      "keep_frames": 141,
+      "motion": 0.7,
+      "ok": true,
+      "start": 1.86
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "4f8aee43b71c12b8b6f954b1ec3417cc37cf0000",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.322,
+      "face_median": 0.288,
+      "keep_frames": 190,
+      "motion": 0.82,
+      "ok": false,
+      "start": 1.48
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "19317875720cd2d9d89d04f94651d07eb4e2736a",
+     "start": "clips/clip_01.next.png",
+     "use": false
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.241,
+      "face_median": 0.331,
+      "keep_frames": 192,
+      "motion": 0.71,
+      "ok": true,
+      "start": 1.51
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "27d3774943b6733a143672887bb60fe582715d2c",
+     "start": "clips/clip_01.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": true,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.079,
+      "face_median": 0.555,
+      "keep_frames": 182,
+      "motion": 0.78,
+      "ok": false,
+      "start": 3.22
+     },
+     "regen": false,
+     "restart": false,
+     "returns": "input.jpg",
+     "sha1": "14c2e3ae2cbe8b16df70dfafce43ae432c0132d1",
+     "start": "clips/clip_03.next.png",
+     "use": false
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": true,
+     "model": "Omni 1.2 Flash",
+     "qa": {
+      "drift": 0.063,
+      "face_median": 0.625,
+      "keep_frames": 177,
+      "motion": 0.91,
+      "ok": true,
+      "start": 3.03
+     },
+     "regen": false,
+     "restart": false,
+     "returns": "input.jpg",
+     "sha1": "9f34c9590168994375f4dc096c92e1875ec76ca5",
+     "start": "clips/clip_03.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_06.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.172,
+      "face_median": 0.486,
+      "keep_frames": 134,
+      "motion": 0.66,
+      "ok": true,
+      "start": 1.85
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "30ed0bbe38bd13288789532dc746f91b59804aac",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_07.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": 0.262,
+      "face_median": 0.32,
+      "keep_frames": 84,
+      "motion": 0.78,
+      "ok": true,
+      "start": 1.45
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "5b7f4595b533ebd5253cfa802c97f4c45fc4f20a",
+     "start": "clips/clip_06.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "final_model": "omni",
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 720,
+    "pace": {
+     "cut_frames": 64,
+     "duplicates_avoided": 28,
+     "duration": 30.0,
+     "frames": 720,
+     "frames_interpolated": 319,
+     "max_shift": 5.33,
+     "stretched": 1.0588
+    },
+    "seams": [
+     {
+      "after": 2.24,
+      "before": 2.24,
+      "clip": "clip_03.mp4",
+      "motion_after": 0.93,
+      "motion_before": 0.93
+     },
+     {
+      "after": 0.56,
+      "before": 0.56,
+      "clip": "clip_05.mp4",
+      "motion_after": 1.17,
+      "motion_before": 1.17
+     },
+     {
+      "after": 0.42,
+      "before": 0.42,
+      "clip": "clip_06.mp4",
+      "motion_after": 1.79,
+      "motion_before": 1.79
+     },
+     {
+      "after": 2.27,
+      "before": 2.27,
+      "clip": "clip_07.mp4",
+      "motion_after": 0.51,
+      "motion_before": 0.51
+     }
+    ],
+    "seams_at": [
+     141,
+     335,
+     521,
+     661
+    ],
+    "sha1": "9c819faad86602391ec4359352fd68a252eb6535",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  },
+  "45": {
+   "clips": [
+    {
+     "file": "clip_01.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": null,
+      "face_median": null,
+      "keep_frames": 192,
+      "motion": null,
+      "ok": true,
+      "start": null
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "93e84ac17dee85786c61c3005d87ffbb548d025a",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_02.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": null,
+      "face_median": null,
+      "keep_frames": 169,
+      "motion": null,
+      "ok": true,
+      "start": null
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "f37bdd68e8c1e86b77202a0fccec6382347ff9b2",
+     "start": "clips/clip_01.next.png",
+     "use": true
+    },
+    {
+     "file": "clip_03.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": null,
+      "face_median": null,
+      "keep_frames": 113,
+      "motion": null,
+      "ok": false,
+      "start": null
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "c2e5865b9dcae677d0b232ad7c48a242a51ba3bf",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_04.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": null,
+      "face_median": null,
+      "keep_frames": 41,
+      "motion": null,
+      "ok": false,
+      "start": null
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "55d4665b9aa5ed6f1210ea6b887cdf26010b92bf",
+     "start": "input.jpg",
+     "use": false
+    },
+    {
+     "file": "clip_05.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": null,
+      "face_median": null,
+      "keep_frames": 192,
+      "motion": null,
+      "ok": true,
+      "start": null
+     },
+     "regen": false,
+     "restart": true,
+     "returns": null,
+     "sha1": "560b48e635ccd6b11ff08e45f38a68b4daeb757a",
+     "start": "input.jpg",
+     "use": true
+    },
+    {
+     "file": "clip_06.mp4",
+     "final": false,
+     "model": "Veo 3.1 - Lite",
+     "qa": {
+      "drift": null,
+      "face_median": null,
+      "keep_frames": 192,
+      "motion": null,
+      "ok": true,
+      "start": null
+     },
+     "regen": false,
+     "restart": false,
+     "returns": null,
+     "sha1": "7424547e29cc05e8ad01e511649f2dbd387dde71",
+     "start": "clips/clip_05.next.png",
+     "use": true
+    }
+   ],
+   "settings": {
+    "agent_cuts": true,
+    "aspect": "9:16",
+    "blend_frames": 2,
+    "clean_logo": false,
+    "interpolate": false,
+    "keep_seconds": 7.633333333333333,
+    "lite_only": true,
+    "mode": "continuation",
+    "model": "lite",
+    "outputs": 1,
+    "turn_min_seconds": 6.0
+   },
+   "status": "done",
+   "stored": {
+    "frames": 755,
+    "pace": {
+     "cut_frames": 0,
+     "duplicates_avoided": 12,
+     "duration": 31.458,
+     "frames": 755,
+     "frames_interpolated": 304,
+     "max_shift": 6.08,
+     "stretched": 1.0
+    },
+    "seams": [],
+    "seams_at": [
+     192,
+     366,
+     564
+    ],
+    "sha1": "80359009d258a6586aed431baf541e163ec82408",
+    "source": "source.mp4"
+   },
+   "target_frames": 720,
+   "target_seconds": 30.0
+  }
+ },
+ "note": "Bộ đo cố định cho việc làm lại mối nối Veo. Job 40 bị huỷ (không có video). Ngưỡng tự nhiên lấy từ 13 video calib_jobs; 25 mối nối của bench_jobs là thước chính.",
+ "pairs": {
+  "D": [
+   {
+    "a": "42/01",
+    "a_file": "42/clips/clip_01.mp4",
+    "b": "42/02",
+    "b_file": "42/clips/clip_02.mp4",
+    "keep_a": 191,
+    "kind": "direct",
+    "model_a": "lite",
+    "model_b": "lite",
+    "seam": 1
+   },
+   {
+    "a": "44/01",
+    "a_file": "44/clips/clip_01.mp4",
+    "b": "44/03",
+    "b_file": "44/clips/clip_03.mp4",
+    "keep_a": 141,
+    "kind": "direct",
+    "model_a": "lite",
+    "model_b": "lite",
+    "seam": 1
+   },
+   {
+    "a": "44/06",
+    "a_file": "44/clips/clip_06.mp4",
+    "b": "44/07",
+    "b_file": "44/clips/clip_07.mp4",
+    "keep_a": 134,
+    "kind": "direct",
+    "model_a": "lite",
+    "model_b": "lite",
+    "seam": 4
+   },
+   {
+    "a": "45/01",
+    "a_file": "45/clips/clip_01.mp4",
+    "b": "45/02",
+    "b_file": "45/clips/clip_02.mp4",
+    "keep_a": 192,
+    "kind": "direct",
+    "model_a": "lite",
+    "model_b": "lite",
+    "seam": 1
+   },
+   {
+    "a": "45/05",
+    "a_file": "45/clips/clip_05.mp4",
+    "b": "45/06",
+    "b_file": "45/clips/clip_06.mp4",
+    "keep_a": 192,
+    "kind": "direct",
+    "model_a": "lite",
+    "model_b": "lite",
+    "seam": 3
+   },
+   {
+    "a": "32/03",
+    "a_file": "32/clips/clip_03.mp4",
+    "b": "32/04",
+    "b_file": "32/clips/clip_04.mp4",
+    "keep_a": 191,
+    "kind": "direct",
+    "model_a": "lite",
+    "model_b": "lite",
+    "seam": 3
+   },
+   {
+    "a": "44/01",
+    "a_file": "44/clips/clip_01.mp4",
+    "b": "44/02",
+    "b_file": "44/clips/clip_02.mp4",
+    "keep_a": 141,
+    "kind": "two_b",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/01",
+    "a_file": "44/clips/clip_01.mp4",
+    "b": "44/03",
+    "b_file": "44/clips/clip_03.mp4",
+    "keep_a": 141,
+    "kind": "two_b",
+    "model_a": "lite",
+    "model_b": "lite"
+   }
+  ],
+  "L1": [
+   {
+    "a": "42/03",
+    "a_file": "42/clips/clip_03.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "loop",
+    "model_a": "omni",
+    "model_b": "omni"
+   },
+   {
+    "a": "43/02",
+    "a_file": "43/clips/clip_02.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "loop",
+    "model_a": "omni",
+    "model_b": "omni"
+   },
+   {
+    "a": "43/05",
+    "a_file": "43/clips/clip_05.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "loop",
+    "model_a": "omni",
+    "model_b": "omni"
+   },
+   {
+    "a": "44/04",
+    "a_file": "44/clips/clip_04.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 182,
+    "kind": "loop",
+    "model_a": "omni",
+    "model_b": "omni"
+   },
+   {
+    "a": "44/05",
+    "a_file": "44/clips/clip_05.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 177,
+    "kind": "loop",
+    "model_a": "omni",
+    "model_b": "omni"
+   }
+  ],
+  "L2": [
+   {
+    "a": "42/03",
+    "a_file": "42/clips/clip_03.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/03",
+    "a_file": "42/clips/clip_03.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/03",
+    "a_file": "42/clips/clip_03.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/03",
+    "a_file": "42/clips/clip_03.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/03",
+    "a_file": "42/clips/clip_03.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/02",
+    "a_file": "43/clips/clip_02.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/02",
+    "a_file": "43/clips/clip_02.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/02",
+    "a_file": "43/clips/clip_02.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/02",
+    "a_file": "43/clips/clip_02.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/02",
+    "a_file": "43/clips/clip_02.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/05",
+    "a_file": "43/clips/clip_05.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/05",
+    "a_file": "43/clips/clip_05.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/05",
+    "a_file": "43/clips/clip_05.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/05",
+    "a_file": "43/clips/clip_05.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "43/05",
+    "a_file": "43/clips/clip_05.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/04",
+    "a_file": "44/clips/clip_04.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 182,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/04",
+    "a_file": "44/clips/clip_04.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 182,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/04",
+    "a_file": "44/clips/clip_04.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 182,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/04",
+    "a_file": "44/clips/clip_04.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 182,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/04",
+    "a_file": "44/clips/clip_04.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 182,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/05",
+    "a_file": "44/clips/clip_05.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 177,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/05",
+    "a_file": "44/clips/clip_05.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 177,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/05",
+    "a_file": "44/clips/clip_05.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 177,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/05",
+    "a_file": "44/clips/clip_05.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 177,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/05",
+    "a_file": "44/clips/clip_05.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 177,
+    "kind": "loop_control",
+    "model_a": "omni",
+    "model_b": "lite"
+   }
+  ],
+  "M": [
+   {
+    "a": "43/04",
+    "a_file": "43/clips/clip_04.mp4",
+    "b": "43/05",
+    "b_file": "43/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "mixed",
+    "model_a": "lite",
+    "model_b": "omni",
+    "seam": 3
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "44/05",
+    "b_file": "44/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "mixed",
+    "model_a": "lite",
+    "model_b": "omni",
+    "seam": 2
+   }
+  ],
+  "R": [
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "omni"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "42/01",
+    "b_file": "42/clips/clip_01.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "42/05",
+    "b_file": "42/clips/clip_05.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "43/01",
+    "b_file": "43/clips/clip_01.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "43/04",
+    "b_file": "43/clips/clip_04.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "44/01",
+    "b_file": "44/clips/clip_01.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "45/01",
+    "b_file": "45/clips/clip_01.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "45/04",
+    "b_file": "45/clips/clip_04.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "42/02",
+    "a_file": "42/clips/clip_02.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 189,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "omni"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "42/01",
+    "b_file": "42/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "42/05",
+    "b_file": "42/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "43/01",
+    "b_file": "43/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "43/04",
+    "b_file": "43/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "44/01",
+    "b_file": "44/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "45/01",
+    "b_file": "45/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "45/04",
+    "b_file": "45/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "44/03",
+    "a_file": "44/clips/clip_03.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "omni"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "42/01",
+    "b_file": "42/clips/clip_01.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "42/05",
+    "b_file": "42/clips/clip_05.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "43/01",
+    "b_file": "43/clips/clip_01.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "43/04",
+    "b_file": "43/clips/clip_04.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "44/01",
+    "b_file": "44/clips/clip_01.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "45/01",
+    "b_file": "45/clips/clip_01.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "45/04",
+    "b_file": "45/clips/clip_04.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/02",
+    "a_file": "45/clips/clip_02.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 169,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "omni"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "42/01",
+    "b_file": "42/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "42/05",
+    "b_file": "42/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "43/01",
+    "b_file": "43/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "43/04",
+    "b_file": "43/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "44/01",
+    "b_file": "44/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "45/01",
+    "b_file": "45/clips/clip_01.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "45/04",
+    "b_file": "45/clips/clip_04.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "45/06",
+    "a_file": "45/clips/clip_06.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 192,
+    "kind": "restart",
+    "model_a": "lite",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "41/01",
+    "b_file": "41/clips/clip_01.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "omni"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "42/01",
+    "b_file": "42/clips/clip_01.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "42/04",
+    "b_file": "42/clips/clip_04.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "42/05",
+    "b_file": "42/clips/clip_05.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "43/01",
+    "b_file": "43/clips/clip_01.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "43/03",
+    "b_file": "43/clips/clip_03.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "43/04",
+    "b_file": "43/clips/clip_04.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "44/01",
+    "b_file": "44/clips/clip_01.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "44/06",
+    "b_file": "44/clips/clip_06.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "45/01",
+    "b_file": "45/clips/clip_01.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "45/03",
+    "b_file": "45/clips/clip_03.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "45/04",
+    "b_file": "45/clips/clip_04.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   },
+   {
+    "a": "41/04",
+    "a_file": "41/clips/clip_04.mp4",
+    "b": "45/05",
+    "b_file": "45/clips/clip_05.mp4",
+    "keep_a": 186,
+    "kind": "restart",
+    "model_a": "omni",
+    "model_b": "lite"
+   }
+  ]
+ },
+ "version": 1
+}
