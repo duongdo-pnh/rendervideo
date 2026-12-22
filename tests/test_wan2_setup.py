@@ -17,7 +17,9 @@ class _TempLogs(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        for attr, name in (("LOCK", ".lock"), ("PROGRESS", "progress"), ("RESULT", "result"), ("LOG", "setup.log")):
+        # PAUSED: máy dev có file .wan2-no-auto-install thật ở gốc repo; test không được phụ thuộc vào nó.
+        for attr, name in (("LOCK", ".lock"), ("PROGRESS", "progress"), ("RESULT", "result"), ("LOG", "setup.log"),
+                           ("PAUSED", "paused")):
             p = patch.object(fs, attr, self.tmp / name)
             p.start()
             self.addCleanup(p.stop)

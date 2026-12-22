@@ -21,7 +21,7 @@ class StreamingTests(unittest.TestCase):
             config = StreamConfig(
                 "s", "a", "/tmp/avatar.mp4", "rtmp://host/live/key",
                 fps=15, width=16, height=16, warmup_frames=1,
-                video_queue_frames=4,
+                video_queue_frames=4, interrupt_cover_frames=1,
             )
             frame = np.zeros((16, 16, 3), dtype=np.uint8)
             session = StreamSession(
@@ -53,7 +53,7 @@ class StreamingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = StreamConfig(
                 "s", "a", "/tmp/avatar.mp4", "rtmp://host/live/key",
-                width=16, height=16, warmup_frames=1, video_queue_frames=4,
+                width=16, height=16, warmup_frames=1, video_queue_frames=4, interrupt_cover_frames=1,
             )
             wide = np.full((8, 16, 3), 255, dtype=np.uint8)
             session = StreamSession(config, FileStreamOutput(directory), [wide], lambda *_: None)
@@ -69,7 +69,7 @@ class StreamingTests(unittest.TestCase):
             audio_path.write_bytes(b"temporary audio")
             config = StreamConfig(
                 "s", "a", "/tmp/avatar.mp4", "rtmp://host/live/key",
-                width=16, height=16, warmup_frames=1, video_queue_frames=4,
+                width=16, height=16, warmup_frames=1, video_queue_frames=4, interrupt_cover_frames=1,
             )
             frame = np.zeros((16, 16, 3), dtype=np.uint8)
 
@@ -92,7 +92,7 @@ class StreamingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = StreamConfig(
                 "s", "a", "/tmp/avatar.mp4", "rtmp://host/live/key",
-                width=16, height=16, warmup_frames=1, video_queue_frames=4,
+                width=16, height=16, warmup_frames=1, video_queue_frames=4, interrupt_cover_frames=1,
             )
             frame = np.zeros((16, 16, 3), dtype=np.uint8)
 
@@ -115,7 +115,7 @@ class StreamingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = StreamConfig(
                 "s", "a", "/tmp/avatar.mp4", "rtmp://host/live/key",
-                width=16, height=16, warmup_frames=1, video_queue_frames=4,
+                width=16, height=16, warmup_frames=1, video_queue_frames=4, interrupt_cover_frames=2,
             )
             frame = np.zeros((16, 16, 3), dtype=np.uint8)
             session = StreamSession(
@@ -131,6 +131,7 @@ class StreamingTests(unittest.TestCase):
             session._packets.put(type(
                 "Packet", (), {
                     "request_id": "product",
+                    "pcm": np.zeros(160, dtype=np.int16),
                     "frame_path": "/tmp/missing-1.jpg",
                     "driver_frame_index": 43,
                 }
@@ -138,6 +139,7 @@ class StreamingTests(unittest.TestCase):
             session._packets.put(type(
                 "Packet", (), {
                     "request_id": "other",
+                    "pcm": np.zeros(160, dtype=np.int16),
                     "frame_path": "/tmp/missing-2.jpg",
                     "driver_frame_index": 99,
                 }
@@ -150,7 +152,9 @@ class StreamingTests(unittest.TestCase):
             resumed = session._sentence_heap[0]
             self.assertEqual(resumed.start_frame, 176)
             self.assertIsNone(resumed.start_driver_frame_index)
-            self.assertEqual(next_driver_frame_index, 44)
+            # Nối tiếp khung CUỐI CÙNG còn trong hàng đợi, bất kể của câu nào (session.interrupt):
+            # packet cuối là của câu "other" (driver 99), không phải câu đang render (43).
+            self.assertEqual(next_driver_frame_index, 100)
             self.assertTrue(resumed.delete_after_use)
             self.assertFalse(current.delete_after_use)
             self.assertEqual(session._packets.qsize(), 2)
