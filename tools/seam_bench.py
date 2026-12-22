@@ -1,23 +1,26 @@
 #!/usr/bin/env python
 """Bộ đo mối nối Veo cố định (bước 0 của đợt làm lại cách nối clip). Chỉ đọc clip/video, không đổi code sản xuất.
 
-Đo mỗi mối nối trên video đã xuất bằng đúng các chỉ số của baseline (measure.py / aggregate.py / extra.py, đã kiểm
-chứng trên job 27-45) để mọi bước sau so được với cùng một thước:
+Đo mỗi mối nối trên video đã xuất bằng veo_source/seam_metrics.py (port của baseline measure.py / aggregate.py,
+khớp tới 1e-6 trên job 27-45; cùng hàm mà bước chọn ứng viên và kiểm tra bản dựng dùng) để mọi bước sau so được với
+cùng một thước:
   - vị trí mối nối: lấy từ frame_map của plan nếu có (chính xác), không thì dò bằng cách khớp từng khung xuất với
     khung clip thô (DP đơn điệu theo thứ tự clip). seams_at ghi trong DB lệch tới 39 khung nên không dùng.
   - ngưỡng tự nhiên: đóng băng trong tests/veo_bench/baseline.json (p95/p05 của 20 vị trí ngẫu nhiên x 13 video),
     để video dựng lại được chấm bằng cùng ngưỡng với bản gốc. `calibrate` tính lại để đối chiếu.
-  - "lỗi thấy được" = từ 2 cờ trở lên hoặc 1 cờ mạnh (vượt ngưỡng 1.5 lần).
+  - "lỗi thấy được" = từ 2 cờ trở lên hoặc 1 cờ mạnh (vượt ngưỡng 1.5 lần). Số chính chỉ dùng bảy cờ của baseline
+    (so được với 14/25); cờ mới inner_rev/pop/ghost báo riêng và trong "full" (luật đầy đủ của design §4).
+    Ngưỡng inner_rev (p05 tự nhiên) nằm trong tests/veo_bench/natural_ext.json.
 
 Kết quả là JSON xác định (cv2 1 luồng, làm tròn cố định, sort_keys): chạy lại hai lần phải giống từng byte.
 
 Lệnh:
   freeze --db <bản sao jobs.db>          ghi tests/veo_bench/manifest.json (clip, keep, settings, target, bộ cặp)
   check                                  kiểm tra file trong manifest còn đúng sha1, các bộ cặp đều tìm được clip
-  measure --job N [--video V] [--plan P] [--align] --out DIR    đo một video -> DIR/job_N.json
+  measure --job N [--video V] [--plan P] [--align] [--raw] [--no-faces] --out DIR    đo một video -> DIR/job_N.json
   run [--jobs 37,38] [--videos DIR] [--plans DIR] --out DIR     đo các job bench rồi tổng hợp -> DIR/bench.json
   aggregate --out DIR                    chỉ tổng hợp lại từ DIR/job_*.json
-  calibrate --out DIR                    tính lại ngưỡng tự nhiên từ DIR/job_*.json, so với baseline
+  calibrate --out DIR [--write-ext]      tính lại ngưỡng tự nhiên từ DIR/job_*.json, so với baseline
   contact --out DIR                      seams_contact.mp4: mỗi mối nối ±1 s có nhãn, để duyệt bằng mắt
   baseline --out DIR [--eye-checked]     ghi baseline.json từ DIR (ghi đè chỉ khi đã duyệt contact sheet)
 Chạy nặng luôn bọc: systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 ...
@@ -25,7 +28,6 @@ Chạy nặng luôn bọc: systemd-run --user --scope -q -p MemoryMax=8G -p Memo
 import argparse
 import hashlib
 import json
-import math
 import os
 import sqlite3
 import sys
@@ -40,19 +42,16 @@ os.environ["__EGL_VENDOR_LIBRARY_DIRS"] = "/nonexistent"
 import numpy as np  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from veo_source import seam_metrics as sm  # noqa: E402
+from veo_source.seam_metrics import (FLAGS, EXT_FLAGS, JS, NRAND, derived, calibrate, nearest, ratios,  # noqa: E402,F401
+                                     judge)
+
 BENCH = ROOT / "tests" / "veo_bench"
 VEO = ROOT / "uploads" / "veo"
 FPS = 24
 
-GW, GH = 180, 320          # ảnh xám để đo (dọc)
 TW, TH = 54, 96            # thumbnail để khớp khung
-WIN = 3                    # nửa cửa sổ quanh mối nối, tính theo bước
-REF = 12                   # số bước tham chiếu mỗi bên
-NRAND = 20                 # vị trí ngẫu nhiên mỗi video để lấy phân bố tự nhiên
-JS = (0, 3, 6, 9, 12, 15, 18)
-FLAGS = ["JUMP", "MORPH", "REVERSE", "SPEED", "SHARP", "FREEZE", "STALL"]
-HI = ["jump_whole", "jump_face", "d12_face", "freeze_n", "speed_dev", "sharp_dev"]
-LO = ["field_cos", "slow_min"]
 
 # Bộ cặp clip cố định (design §3 bước 0). Dạng "job/clip" = clip_XX của job đó.
 D_DIRECT = ["42/02", "44/03", "44/07", "45/02", "45/06", "32/04"]   # B của các mối nối thẳng Lite->Lite
@@ -78,8 +77,7 @@ def _dump(obj):
     return json.dumps(obj, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
 
 
-def _r(x, nd=3):
-    return None if x is None else round(float(x), nd)
+_r = sm._r
 
 
 def sha1(path):
@@ -99,9 +97,20 @@ def load_baseline():
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def natural_table(nat):
-    """Khoá J trong JSON là chuỗi; đổi về int để chọn J gần nhất."""
-    return {int(k): v for k, v in nat.items()}
+def load_natural_ext():
+    """Ngưỡng tự nhiên của chỉ số mới (inner_rev, pop) theo J, tính ở bước 1; tách khỏi baseline.json để không ghi
+    đè bảng đã đóng băng."""
+    p = BENCH / "natural_ext.json"
+    return json.loads(p.read_text())["natural"] if p.exists() else None
+
+
+def natural_table(nat, ext=None):
+    """Khoá J trong JSON là chuỗi; đổi về int để chọn J gần nhất. ext: gộp thêm khoá mới (không đè khoá cũ)."""
+    out = {int(k): dict(v) for k, v in nat.items()}
+    for k, v in (ext or {}).items():
+        if int(k) in out:
+            out[int(k)].update({m: q for m, q in v.items() if m not in out[int(k)]})
+    return out
 
 
 # ---------------------------------------------------------------- manifest
@@ -324,9 +333,10 @@ def from_plan(plan, files, n):
     return labels, srcidx, bounds, bridges
 
 
-def measure(job, man, video=None, plan=None, also_align=False):
+def measure(job, man, video=None, plan=None, also_align=False, nd=3, faces=True):
+    """Đo một video. nd=None: giữ số chưa làm tròn (để so với measure.py tới 1e-6). faces: chấm ghost bằng
+    face_id (ArcFace CPU) khi có model."""
     cv2 = _cv2()
-    import mediapipe as mp
     J0 = man["jobs"][str(job)]
     jdir = VEO / str(job)
     video = Path(video) if video else jdir / J0["stored"]["source"]
@@ -338,85 +348,11 @@ def measure(job, man, video=None, plan=None, also_align=False):
         used = [c for c in J0["clips"] if c["use"]]
         keeps = [(c["qa"] or {}).get("keep_frames") for c in used]
 
-    # ---- lượt 1: thumbnail, ảnh xám, dò mặt (mỗi 2 khung)
-    fd = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5)
-    cap = cv2.VideoCapture(str(video))
-    thumbs, grays, boxes = [], [], []
-    W = H = None
-    while True:
-        ok, f = cap.read()
-        if not ok:
-            break
-        H, W = f.shape[:2]
-        thumbs.append(_thumb(cv2, f))
-        grays.append(cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (GW, GH), interpolation=cv2.INTER_AREA))
-        if len(grays) % 2 == 1:
-            r = fd.process(cv2.cvtColor(cv2.resize(f, (W // 2, H // 2)), cv2.COLOR_BGR2RGB))
-            if r.detections:
-                bb = max(r.detections, key=lambda d: d.score[0]).location_data.relative_bounding_box
-                boxes.append((bb.xmin, bb.ymin, bb.width, bb.height))
-    cap.release()
-    fd.close()
-    n = len(grays)
+    # ---- một lượt giải mã cho chuỗi đo (seam_metrics) và thumbnail của bộ khớp
+    thumbs = []
+    S = sm.analyse(lambda: sm.read_frames(video), on_frame=lambda f: thumbs.append(_thumb(cv2, f)))
+    n = S.n
     thumbs = np.array(thumbs, dtype=np.float32)
-    G = np.array(grays, dtype=np.float32)
-    del grays
-    if len(boxes) >= 0.5 * (n / 2):
-        x, y, w, h = np.median(np.array(boxes), axis=0)
-        face_src = "mediapipe"
-    else:
-        x, y, w, h = 0.3, 0.12, 0.4, 0.25
-        face_src = "fallback"
-    cx, cy = x + w / 2, y + h / 2
-    fw, fh = w * 1.4, h * 1.4
-    face = (max(0, cx - fw / 2), max(0, cy - fh / 2), min(1, cx + fw / 2), min(1, cy + fh / 2))
-    person = (max(0, cx - 2.5 * w), max(0, y - 0.5 * h), min(1, cx + 2.5 * w), 0.97)
-
-    def px(box, ww, hh):
-        return (int(box[0] * ww), int(box[1] * hh), max(int(box[2] * ww), int(box[0] * ww) + 2),
-                max(int(box[3] * hh), int(box[1] * hh) + 2))
-
-    fx0, fy0, fx1, fy1 = px(face, GW, GH)
-    qx0, qy0, qx1, qy1 = px(person, GW, GH)
-
-    # ---- chênh lệch xám từng bước
-    Dd = np.abs(np.diff(G, axis=0))
-    d_whole = Dd.mean(axis=(1, 2))
-    d_face = Dd[:, fy0:fy1, fx0:fx1].mean(axis=(1, 2))
-    del Dd
-    Gf = G[:, fy0:fy1, fx0:fx1]
-
-    # ---- flow từng bước (DIS 180x320) trong khung người
-    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
-    G8 = G.astype(np.uint8)
-    fields, mvec, mag = [], [], []
-    for t in range(n - 1):
-        fl = dis.calc(G8[t], G8[t + 1], None)[qy0:qy1, qx0:qx1]
-        m = np.linalg.norm(fl, axis=2)
-        mag.append(float(np.percentile(m, 90)))  # phần đang chuyển động của người, không phải cả khung tĩnh
-        mov = m > 0.2
-        mvec.append(fl[mov].mean(axis=0) if mov.sum() > 20 else np.zeros(2))
-        fields.append(cv2.resize(fl, (fl.shape[1] // 2, fl.shape[0] // 2)).astype(np.float16))
-    del G8
-    mag, mvec = np.array(mag), np.array(mvec)
-    fields = np.array(fields)
-    mag_med = float(np.median(mag))
-    zero = (mag < 0.25 * mag_med) | (d_whole < 0.15)
-    speed5 = np.convolve(mag, np.ones(5) / 5, mode="same")
-
-    # ---- lượt 2: độ nét (độ phân giải gốc)
-    fX0, fY0, fX1, fY1 = px(face, W, H)
-    cap = cv2.VideoCapture(str(video))
-    lap_w, lap_f = [], []
-    while True:
-        ok, f = cap.read()
-        if not ok:
-            break
-        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-        lap_w.append(float(cv2.Laplacian(g, cv2.CV_64F).var()))
-        lap_f.append(float(cv2.Laplacian(g[fY0:fY1, fX0:fX1], cv2.CV_64F).var()))
-    cap.release()
-    lap_w, lap_f = np.array(lap_w), np.array(lap_f)
 
     # ---- vị trí mối nối
     files = [c["file"] for c in used]
@@ -440,56 +376,8 @@ def measure(job, man, video=None, plan=None, also_align=False):
         source = "aligner"
     del thumbs
 
-    d12_med = {}
-
-    def gap_med(g):
-        if g not in d12_med:
-            d12_med[g] = float(np.median(np.abs(Gf[g:] - Gf[:-g]).mean(axis=(1, 2))))
-        return d12_med[g]
-
     def metrics(p, J=0):
-        """p = khung đầu của clip B. J = số khung bắc cầu: mối nối nằm đâu đó trong cầu, nên cửa sổ nhảy nới J mỗi
-        bên và chuyển động trước/sau lấy ngoài ±J."""
-        s = p - 1
-        lo, hi = max(0, s - WIN - J), min(n - 2, s + WIN + J)
-        ref = np.r_[np.arange(max(0, lo - REF), lo), np.arange(hi + 1, min(n - 1, hi + 1 + REF))]
-        rw, rf = np.median(d_whole[ref]), np.median(d_face[ref])
-        b_steps = np.arange(max(0, s - 3 - J), max(1, s - J))
-        a_steps = np.arange(min(n - 2, s + 1 + J), min(n - 1, s + 4 + J))
-        Fb = fields[b_steps].astype(np.float32).sum(0)
-        Fa = fields[a_steps].astype(np.float32).sum(0)
-        mb, ma = mag[b_steps].mean(), mag[a_steps].mean()
-        valid = mb > 0.5 * mag_med and ma > 0.5 * mag_med
-        den = math.sqrt(float((Fb ** 2).sum()) * float((Fa ** 2).sum())) + 1e-9
-        fcos = float((Fb * Fa).sum() / den)
-        vb, va = mvec[b_steps].mean(0), mvec[a_steps].mean(0)
-        vcos = float(vb @ va / (np.linalg.norm(vb) * np.linalg.norm(va) + 1e-9))
-        z0, z1 = max(0, s - 12 - J), min(n - 1, s + 13 + J)
-        fz = int(zero[z0:z1].sum())
-        mask = np.ones(n - 1, bool)
-        mask[z0:z1] = False
-        rate = zero[mask].mean() if mask.any() else 0
-        exp = rate * (z1 - z0)
-        g = 12 + J
-        pa, pb = max(0, p - g // 2), min(n - 1, p - g // 2 + g)
-        lb, la = lap_f[max(0, p - J - 3):max(1, p - J)].mean(), lap_f[min(n - 3, p + J):min(n, p + J + 3)].mean()
-        wb, wa = lap_w[max(0, p - J - 3):max(1, p - J)].mean(), lap_w[min(n - 3, p + J):min(n, p + J + 3)].mean()
-        return {
-            "jump_whole": _r(d_whole[lo:hi + 1].max() / max(rw, 1e-3)),
-            "jump_face": _r(d_face[lo:hi + 1].max() / max(rf, 1e-3)),
-            "jump_at": int(lo + np.argmax(d_face[lo:hi + 1]) - s),
-            "d12_face": _r(np.abs(Gf[pb] - Gf[pa]).mean() / max(gap_med(pb - pa), 1e-3)),
-            "field_cos": _r(fcos) if valid else None,
-            "vec_cos": _r(vcos) if valid else None,
-            "field_cos_raw": _r(fcos),
-            "speed_ratio": _r(ma / max(mb, 1e-4)),
-            "speed_before": _r(mb / mag_med), "speed_after": _r(ma / mag_med),
-            "freeze_n": fz, "freeze_exp": _r(exp, 2),
-            "freeze_x": _r(fz / max(exp, 0.5), 2),
-            "slow_min": _r(speed5[z0:z1].min() / max(mag_med, 1e-4)),
-            "sharp_face": _r(la / max(lb, 1e-3)),
-            "sharp_whole": _r(wa / max(wb, 1e-3)),
-        }
+        return sm.metrics(S, p, J, nd)
 
     recs = {r.get("clip"): r for r in (J0["stored"]["seams"] if plan is None else [])}
     seams_at = J0["stored"].get("seams_at") if plan is None else None
@@ -531,24 +419,45 @@ def measure(job, man, video=None, plan=None, also_align=False):
     cand = [t for t in range(40, n - 40) if all(abs(t - p) > 40 for p in seam_frames)]
     rand = [{"job": job, "frame": int(t), "J": J, **metrics(int(t), J)}
             for t in sorted(rng.choice(cand, NRAND, replace=False)) for J in JS]
-    series = {"d_face": np.round(d_face, 3).tolist(), "mag": np.round(mag, 3).tolist(),
-              "lap_face": np.round(lap_f, 1).tolist(), "labels": labels.tolist(), "src_idx": srcidx.tolist()}
+    if faces:
+        _ghosts(seams, video, jdir, used)
+    series = {"d_face": np.round(S.d_face, 3).tolist(), "mag": np.round(S.mag, 3).tolist(),
+              "lap_face": np.round(S.lap_f, 1).tolist(), "labels": labels.tolist(), "src_idx": srcidx.tolist()}
     if msim is not None:
         series["match"] = np.round(msim, 3).tolist()
     out = {
         "job": job, "video": str(video), "video_sha1": sha1(video), "positions": source,
         "frames": n, "fps": FPS, "target_frames": J0.get("target_frames"),
-        "face_src": face_src, "face_box": [_r(v) for v in face], "person_box": [_r(v) for v in person],
-        "face_detect_frac": _r(len(boxes) / max(1, n / 2), 2),
+        "face_src": S.face_src, "face_box": [_r(v) for v in S.face], "person_box": [_r(v) for v in S.person],
+        "face_detect_frac": _r(S.detect_frac, 2),
         "bounds": [int(b) for b in bounds], "aligner": aligned,
         "bridge_frames": int(sum(bridges)) if bridges else None,
-        "median_step_whole": _r(np.median(d_whole)), "median_flow_mag": _r(mag_med),
-        "zero_rate": _r(zero.mean()), "lap_face_median": _r(np.median(lap_f), 1),
+        "median_step_whole": _r(np.median(S.d_whole)), "median_flow_mag": _r(S.mag_med),
+        "zero_rate": _r(S.zero.mean()), "lap_face_median": _r(np.median(S.lap_f), 1),
         "seams": seams, "random": rand, "series": series,
     }
     for s in out["seams"]:
         s.update(extra(s, series))
     return out
+
+
+def _ghosts(seams, video, jdir, used):
+    """ghost: face_id khung p+4..p+8 so với median face_id (qa.face_median) của hai clip. Không có model/ảnh gốc
+    thì để None (không cờ)."""
+    original = jdir / "input.jpg"
+    want = {s["frame"] + d: None for s in seams for d in sm.GHOST_FRAMES}
+    for t, f in enumerate(sm.read_frames(video)):
+        if t in want:
+            want[t] = f
+        if t >= max(want, default=-1):
+            break
+    byfile = {c["file"]: c for c in used}
+    for s in seams:
+        ids = sm.face_ids([want[s["frame"] + d] for d in sm.GHOST_FRAMES if want.get(s["frame"] + d) is not None],
+                          original if original.exists() else None)
+        meds = [(byfile[s[k]]["qa"] or {}).get("face_median") for k in ("clip_a", "clip_b")]
+        lo, g = sm.ghost(ids or [], meds)
+        s["face_id_min"], s["ghost"] = _r(lo), _r(g)
 
 
 def extra(s, S):
@@ -562,13 +471,13 @@ def extra(s, S):
     def same(i, j):
         return 0 <= i < n and 0 <= j < n and lab[i] == lab[j] and src[i] >= 0 and src[j] >= 0
 
-    sm = np.convolve(mag, np.ones(5) / 5, mode="same")
-    k = int(np.argmin(sm[p:p + 24]))
+    sm5 = np.convolve(mag, np.ones(5) / 5, mode="same")
+    k = int(np.argmin(sm5[p:p + 24]))
     return {
         "a_tail": _r((src[p - 1] - src[p - 7]) / 6, 4) if same(p - 7, p - 1) else None,
         "b_head": _r((src[p + 5] - src[p]) / 5, 4) if same(p, p + 5) else None,
         "b_late": _r((src[p + 36] - src[p + 12]) / 24, 4) if same(p + 12, p + 36) else None,
-        "stall_after_at": k, "stall_after": _r(sm[p + k] / med, 2),
+        "stall_after_at": k, "stall_after": _r(sm5[p + k] / med, 2),
         "sharp_b0_vs_a": _r(lap[p] / lap[p - 1], 2),
         "sharp_b12_vs_b0": _r(lap[p + 12:p + 18].mean() / lap[p:p + 3].mean(), 2),
     }
@@ -576,64 +485,15 @@ def extra(s, S):
 
 # ---------------------------------------------------------------- tổng hợp
 
-def derived(r):
-    r = dict(r)
-    r["speed_dev"] = abs(math.log2(max(r["speed_ratio"], 1e-3)))
-    r["sharp_dev"] = abs(math.log2(max(r["sharp_face"], 1e-3)))
-    return r
-
-
-def calibrate(jobs):
-    """Phân bố tự nhiên theo J từ các vị trí ngẫu nhiên (cùng cách aggregate.py)."""
-    rand = {}
-    for j in jobs:
-        for r in j["random"]:
-            rand.setdefault(r["J"], []).append(derived(r))
-    nat = {}
-    for J in sorted(rand):
-        rows = rand[J]
-        nat[J] = {}
-        for k in HI:
-            v = np.array([r[k] for r in rows if r[k] is not None], float)
-            nat[J][k] = {"p50": float(np.percentile(v, 50)), "p95": float(np.percentile(v, 95)),
-                         "p99": float(np.percentile(v, 99))}
-        for k in LO:
-            v = np.array([r[k] for r in rows if r[k] is not None], float)
-            nat[J][k] = {"p50": float(np.percentile(v, 50)), "p05": float(np.percentile(v, 5)),
-                         "p01": float(np.percentile(v, 1))}
-    return nat
-
-
-def nearest(nat, J):
-    return min(nat, key=lambda x: (abs(x - J), x))
-
-
-def ratios(r, n):
-    """Tỉ số so với ngưỡng tự nhiên (1 = đúng ngưỡng); > 1 là cờ, > 1.5 là cờ mạnh."""
-    x = {"JUMP": max(r["jump_face"] / n["jump_face"]["p95"], r["jump_whole"] / n["jump_whole"]["p95"]),
-         "MORPH": r["d12_face"] / n["d12_face"]["p95"],
-         "SPEED": r["speed_dev"] / max(n["speed_dev"]["p95"], 1e-3),
-         "SHARP": r["sharp_dev"] / max(n["sharp_dev"]["p95"], 1e-3),
-         "FREEZE": r["freeze_n"] / max(n["freeze_n"]["p95"], 1.0) if r["freeze_n"] else 0.0}
-    if r["field_cos"] is not None:
-        x["REVERSE"] = (1 - r["field_cos"]) / max(1 - n["field_cos"]["p05"], 1e-3)
-    x["STALL"] = n["slow_min"]["p05"] / max(r["slow_min"], 1e-3)
-    return x
-
-
-def judge(r, nat):
-    r = derived(r)
-    x = ratios(r, nat[nearest(nat, r.get("join_frames", r.get("J", 0)))])
-    flags = [k for k in FLAGS if x.get(k, 0) > 1.0]
-    strong = [k for k in FLAGS if x.get(k, 0) > 1.5]
-    return {"flags": flags, "strong": strong, "severity": round(max(x.values()), 2),
-            "ratios": {k: round(v, 3) for k, v in sorted(x.items())},
-            "two_flags": len(flags) >= 2, "visibly_bad": len(flags) >= 2 or bool(strong)}
+def calibrate_jobs(jobs):
+    """Phân bố tự nhiên theo J từ các vị trí ngẫu nhiên của các job (seam_metrics.calibrate)."""
+    return calibrate([r for j in jobs for r in j["random"]])
 
 
 SEAM_COLS = ["job", "seam", "frame", "clip_a", "clip_b", "model_a", "model_b", "kind", "join_frames", "jump_whole",
              "jump_face", "jump_at", "d12_face", "field_cos", "speed_ratio", "freeze_n", "slow_min", "sharp_face",
-             "sharp_whole", "a_tail", "b_head", "b_late", "stall_after", "sharp_b0_vs_a", "sharp_b12_vs_b0"]
+             "sharp_whole", "a_tail", "b_head", "b_late", "stall_after", "sharp_b0_vs_a", "sharp_b12_vs_b0",
+             "inner_rev", "inner_at", "pop", "pop_face", "face_id_min", "ghost"]
 
 
 def aggregate(jobs, nat, label="bench"):
@@ -641,7 +501,7 @@ def aggregate(jobs, nat, label="bench"):
     for j in jobs:
         for s in j["seams"]:
             rows.append({**{k: s.get(k) for k in SEAM_COLS}, **judge(s, nat)})
-    count = lambda key: {f: sum(f in r[key] for r in rows) for f in FLAGS}
+    count = lambda key, names=FLAGS: {f: sum(f in r[key] for r in rows) for f in names}
     # vị trí ngẫu nhiên J=0 chấm bằng cùng luật: mức "báo nhầm" (sàn may rủi)
     r0 = [judge(r, nat) for j in jobs for r in j["random"] if r["J"] == 0]
     bh = [r["b_head"] for r in rows if r["b_head"] is not None]
@@ -652,6 +512,12 @@ def aggregate(jobs, nat, label="bench"):
         "strong": sum(bool(r["strong"]) for r in rows),
         "any_flag": sum(bool(r["flags"]) for r in rows),
         "flag_counts": count("flags"), "strong_counts": count("strong"),
+        # cờ mới (inner_rev, pop, ghost) và luật đầy đủ của design §4; tách riêng để số chính vẫn so được với 14/25
+        "ext_flag_counts": count("ext_flags", EXT_FLAGS), "ext_strong_counts": count("ext_strong", EXT_FLAGS),
+        "full": {"visibly_bad": sum(r["full"]["visibly_bad"] for r in rows),
+                 "any_flag": sum(bool(r["full"]["flags"]) for r in rows),
+                 "random_visibly_bad": _r(np.mean([r["full"]["visibly_bad"] for r in r0]) if r0 else 0),
+                 "random_any": _r(np.mean([bool(r["full"]["flags"]) for r in r0]) if r0 else 0)},
         "random_rates": {"n": len(r0), "any": _r(np.mean([bool(r["flags"]) for r in r0]) if r0 else 0),
                          "visibly_bad": _r(np.mean([r["visibly_bad"] for r in r0]) if r0 else 0)},
         "b_head_median": _r(np.median(bh)) if bh else None, "b_head_max": _r(max(bh)) if bh else None,
@@ -738,17 +604,25 @@ def main(argv=None):
     p.add_argument("--plan")
     p.add_argument("--align", action="store_true", help="có plan vẫn chạy bộ khớp để đối chiếu")
     p.add_argument("--out", required=True)
+    p.add_argument("--raw", action="store_true", help="không làm tròn chỉ số (so với measure.py tới 1e-6)")
+    p.add_argument("--no-faces", action="store_true", help="bỏ chấm ghost bằng face_id")
     p = sub.add_parser("run")
     p.add_argument("--jobs", help="mặc định bench_jobs; 'calib' = cả 13 video")
     p.add_argument("--videos", help="thư mục chứa job_<id>.mp4 (video dựng lại); mặc định source.mp4 đã lưu")
     p.add_argument("--plans", help="thư mục chứa plan_<id>.json có frame_map")
     p.add_argument("--out", required=True)
     p.add_argument("--natural", help="bảng ngưỡng tự nhiên khác baseline (summary.json/natural.json)")
+    p.add_argument("--raw", action="store_true", help="không làm tròn chỉ số (so với measure.py tới 1e-6)")
+    p.add_argument("--no-faces", action="store_true", help="bỏ chấm ghost bằng face_id")
     for name in ("aggregate", "calibrate", "contact"):
         p = sub.add_parser(name)
         p.add_argument("--out", required=True)
         p.add_argument("--jobs")
         p.add_argument("--natural", help="bảng ngưỡng tự nhiên khác baseline (summary.json/natural.json)")
+        if name == "calibrate":
+            p.add_argument("--write-ext", action="store_true",
+                           help="ghi ngưỡng chỉ số mới (inner_rev, pop) vào tests/veo_bench/natural_ext.json")
+            p.add_argument("--force", action="store_true", help="cho ghi đè natural_ext.json đã có")
     p = sub.add_parser("baseline")
     p.add_argument("--out", required=True)
     p.add_argument("--natural", help="bảng ngưỡng tự nhiên để đóng băng; mặc định giữ bảng của baseline hiện có")
@@ -779,10 +653,11 @@ def main(argv=None):
     base = load_baseline()
     src_nat = getattr(a, "natural", None)
     nat_raw = json.loads(Path(src_nat).read_text())["natural"] if src_nat else (base or {}).get("natural")
-    nat = natural_table(nat_raw) if nat_raw else None
+    nat_base = natural_table(nat_raw) if nat_raw else None
+    nat = natural_table(nat_raw, load_natural_ext()) if nat_raw else None
     if a.cmd == "measure":
         plan = json.loads(Path(a.plan).read_text()) if a.plan else None
-        j = measure(a.job, man, a.video, plan, a.align)
+        j = measure(a.job, man, a.video, plan, a.align, nd=None if a.raw else 3, faces=not a.no_faces)
         _write(out / f"job_{a.job}.json", j)
         print(a.job, "frames", j["frames"], "bounds", j["bounds"], "positions", j["positions"], "aligner", j["aligner"])
         return 0
@@ -791,23 +666,40 @@ def main(argv=None):
             video = Path(a.videos) / f"job_{jid}.mp4" if a.videos else None
             pp = Path(a.plans) / f"plan_{jid}.json" if a.plans else None
             plan = json.loads(pp.read_text()) if pp and pp.exists() else None
-            j = measure(jid, man, video, plan)
+            j = measure(jid, man, video, plan, nd=None if a.raw else 3, faces=not a.no_faces)
             _write(out / f"job_{jid}.json", j)
             print(jid, "frames", j["frames"], "bounds", j["bounds"], j["positions"], flush=True)
         a.cmd = "aggregate"
     jobs = read_jobs(out, ids(getattr(a, "jobs", None)))
     if a.cmd == "calibrate":
-        new = calibrate(read_jobs(out, man["calib_jobs"]))
+        new = calibrate_jobs(read_jobs(out, man["calib_jobs"]))
         res = {"natural": {str(k): v for k, v in new.items()}}
         if nat:
             res["max_abs_diff_vs_baseline"] = {
-                str(J): {m: round(max(abs(new[J][m][q] - nat[J][m][q]) for q in new[J][m]), 4) for m in new[J]}
+                str(J): {m: round(max(abs(new[J][m][q] - nat[J][m][q]) for q in new[J][m]), 4)
+                         for m in new[J] if m in nat[J]}
                 for J in new if J in nat}
         _write(out / "natural.json", res)
         n0, b0 = new[0], (nat or {}).get(0)
         for m, q in [("jump_whole", "p95"), ("field_cos", "p05"), ("slow_min", "p05"), ("freeze_n", "p95"),
-                     ("sharp_dev", "p95"), ("d12_face", "p95"), ("speed_dev", "p95")]:
-            print(f"  {m:10s} {q} {n0[m][q]:.4f}" + (f"  baseline {b0[m][q]:.4f}" if b0 else ""))
+                     ("sharp_dev", "p95"), ("d12_face", "p95"), ("speed_dev", "p95"), ("inner_rev", "p05"),
+                     ("pop", "p95"), ("pop_face", "p95")]:
+            if m in n0:
+                print(f"  {m:10s} {q} {n0[m][q]:.4f}" + (f"  baseline {b0[m][q]:.4f}" if b0 and m in b0 else ""))
+        if a.write_ext:
+            dst = BENCH / "natural_ext.json"
+            if dst.exists() and not a.force:
+                print("natural_ext.json đã có: thêm --force để ghi đè", file=sys.stderr)
+                return 1
+            ext = sm.EXT_HI + sm.EXT_LO
+            _write(dst, {
+                "version": 1,
+                "note": "Ngưỡng tự nhiên của chỉ số mới ở bước 1 (inner_rev: p05 là ngưỡng cờ INNER; pop/pop_face "
+                        "chỉ để đối chiếu, cờ POP dùng ngưỡng cố định 0.10 trên pop cả khung). Cùng 20 vị trí ngẫu nhiên x %d video "
+                        "calib_jobs và cùng công thức như baseline.json." % len(man["calib_jobs"]),
+                "natural": {str(J): {m: new[J][m] for m in ext if m in new[J]} for J in sorted(new)},
+            })
+            print("ghi", dst)
         return 0
     if nat is None:
         print("chưa có baseline.json: chạy calibrate rồi baseline trước", file=sys.stderr)
@@ -832,7 +724,7 @@ def main(argv=None):
                     "các mối nối trên source.mp4 đã lưu. Chỉ ghi đè kèm seams_contact.mp4 đã duyệt bằng mắt.",
             "natural_source": "calibrate: %d vị trí ngẫu nhiên x %d video calib_jobs (source.mp4 đã lưu), J=%s"
                               % (NRAND, len(man["calib_jobs"]), list(JS)) if src_nat else base["natural_source"],
-            "natural": {str(k): nat[k] for k in sorted(nat)},
+            "natural": {str(k): nat_base[k] for k in sorted(nat_base)},
             "bench": summary,
         })
         print("ghi", dst)
