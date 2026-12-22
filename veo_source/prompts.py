@@ -3,6 +3,7 @@
 Mẫu là văn bản có chỗ trống, team sửa được trong app (bảng veo_prompts):
   {Nguoi} / {nguoi}  -> "Cô" / "cô" (nữ) hoặc "Anh" / "anh" (nam)
   {doan_tay}         -> đoạn mô tả tay; tự đổi sang "cầm sản phẩm" khi bật Cầm sản phẩm
+  {doan_cu_chi}      -> các cử chỉ giới thiệu tự nhiên (mẫu bán hàng); tự đổi sang cử chỉ cầm sản phẩm
   {doan_tu_the}      -> câu tư thế đứng / ngồi
 Chỗ trống không có trong mẫu thì bỏ qua; dấu ngoặc nhọn lạ được giữ nguyên.
 
@@ -25,6 +26,41 @@ DEFAULT_TEMPLATE = (
     "góc máy từ đầu đến cuối. Không có chuyển động môi, không nói, không lồng tiếng, không phóng to, không di "
     "chuyển máy quay, không chuyển cảnh, không thêm đạo cụ, không có văn bản trên hình, không phụ đề, không nhạc "
     "nền, không watermark."
+)
+
+# Mẫu mặc định từ 21/12/2026 (toàn Omni): người mẫu cử động như người bán hàng livestream thay vì chỉ đưa tay sang
+# trái phải vài centimet (mẫu chuẩn cũ trông đứng im, máy móc). Vẫn không nói và môi khép: source còn được lồng tiếng
+# (LatentSync/MuseTalk), miệng há / cười lộ răng làm mặt dài dần qua các clip nối (job 31). Không dùng cử chỉ ngón
+# tay (đếm, chỉ trỏ): Omni hay làm méo ngón tay.
+SALES_TEMPLATE_NAME = "Omni – giới thiệu bán hàng tự nhiên"
+SALES_TEMPLATE = (
+    "Video quảng cáo bán hàng, máy quay cố định, góc máy trực diện, khung hình trung bình. {Nguoi} đang giới thiệu "
+    "sản phẩm với người xem như một người bán hàng livestream chuyên nghiệp: nhìn thẳng vào máy quay với ánh mắt thân "
+    "thiện, tự tin và cuốn hút, nụ cười tươi tự nhiên với môi khép hoặc chỉ hé rất nhẹ. Biểu cảm sinh động nhưng nhẹ "
+    "nhàng: thỉnh thoảng gật đầu nhẹ, nghiêng đầu nhẹ, nhướng mày nhẹ như đang nhấn mạnh ý, chớp mắt tự nhiên.\n\n"
+    "{doan_cu_chi} {doan_tu_the}\n\n"
+    "Nhịp cử chỉ: mỗi đoạn có hai đến ba cử chỉ khác nhau nối tiếp nhau mượt mà, tốc độ vừa phải như đang trò chuyện "
+    "với khách; giữa hai cử chỉ tay chỉ dừng rất ngắn ở tư thế nghỉ trước bụng hoặc ngang ngực rồi làm cử chỉ tiếp "
+    "theo. Không lặp đi lặp lại một động tác, không vung tay nhanh, không khoanh tay, không đưa tay lên che mặt, hai "
+    "tay luôn nằm trong khung hình. Thân người thả lỏng, có thể dồn trọng tâm nhẹ sang một bên, không bước đi, không "
+    "xoay người quá nhiều, giữ đúng chỗ đứng và cỡ người trong khung.\n\n"
+    "Giữ nguyên người mẫu, khuôn mặt, trang phục, kiểu tóc, trang điểm, bối cảnh, ánh sáng, màu sắc, bố cục khung "
+    "hình và góc máy từ đầu đến cuối. Không nói, không mấp máy môi, không lồng tiếng, không phóng to, không di chuyển "
+    "máy quay, không chuyển cảnh, không thêm đạo cụ, không có văn bản trên hình, không phụ đề, không nhạc nền, không "
+    "watermark."
+)
+GESTURES_FREE = (
+    "Cử chỉ giới thiệu bằng hai tay, đổi qua lại một cách tự nhiên: mở hai lòng bàn tay hướng về phía máy quay như "
+    "đang mời người xem; đưa một tay sang ngang hông, lòng bàn tay ngửa như đang hướng dẫn; chụm nhẹ hai tay trước "
+    "ngực khi gật đầu; đặt nhẹ một tay lên ngực thể hiện sự chân thành rồi hạ tay xuống. Bàn tay mềm mại, các ngón "
+    "khép tự nhiên."
+)
+GESTURES_PRODUCT = (
+    "Hai tay cầm sản phẩm ngang ngực, mặt có nhãn hướng về máy quay. Cử chỉ giới thiệu, đổi qua lại một cách tự "
+    "nhiên: nâng nhẹ sản phẩm lên một chút và hơi nghiêng để khoe nhãn; xoay nhẹ sản phẩm sang trái rồi sang phải để "
+    "khoe các mặt; một tay giữ sản phẩm, tay kia mở lòng bàn tay hướng về sản phẩm như mời người xem nhìn; ôm nhẹ "
+    "sản phẩm sát người khi gật đầu. Luôn cầm sản phẩm trên tay, không buông sản phẩm, không đổi tay cầm đột ngột, "
+    "không che nhãn; sản phẩm luôn nằm trọn trong khung hình và giữ nguyên hình dạng, màu sắc, nhãn mác."
 )
 
 HANDS_FREE = (
@@ -56,7 +92,7 @@ POLICY_NOTES = (
 )
 MAX_POLICY_LEVEL = len(POLICY_NOTES)
 
-_PLACEHOLDER = re.compile(r"\{(Nguoi|nguoi|doan_tay|doan_tu_the)\}")
+_PLACEHOLDER = re.compile(r"\{(Nguoi|nguoi|doan_tay|doan_cu_chi|doan_tu_the)\}")
 
 
 def _norm(value, allowed, default):
@@ -85,6 +121,7 @@ def render_template(template, options):
         "Nguoi": upper,
         "nguoi": lower,
         "doan_tay": hands,
+        "doan_cu_chi": GESTURES_PRODUCT if o["cam_san_pham"] else GESTURES_FREE,
         "doan_tu_the": POSE_TEXT[(o["tu_the"], o["gioi_tinh"])],
     }
     text = _PLACEHOLDER.sub(lambda m: values[m.group(1)], template or "")
@@ -98,7 +135,8 @@ def base_prompt(template, options):
     o = options_from(options)
     text = render_template(template, o)
     extra = []
-    if o["cam_san_pham"] and "{doan_tay}" not in (template or "") and "buông sản phẩm" not in text:
+    hands = {"doan_tay", "doan_cu_chi"} & set(_PLACEHOLDER.findall(template or ""))
+    if o["cam_san_pham"] and not hands and "buông sản phẩm" not in text:
         extra.append(PRODUCT_GUARD)
     if o["ghi_chu"]:
         extra.append(o["ghi_chu"])

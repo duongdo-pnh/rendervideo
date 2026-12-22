@@ -18,6 +18,21 @@ from . import prompts
 
 ACTIVE = ("running", "assembling")
 
+# Đẩy source lên Google Drive (veo_worker.drive_upload_loop), như job render (database.py): xong job thì vào
+# hàng chờ, đẩy LẦN LƯỢT; hỏng thì hẹn thử lại. Ghép lại -> đẩy lại bản mới.
+EXTRA_COLUMNS = {
+    # Job lỗi: máy khác chạy lại có thể được không (bridge akali gửi /fail retryable). 0 = lỗi do ảnh/prompt
+    # (Veo từ chối chính sách, mọi clip đều lỗi) — máy khác cũng hỏng y hệt.
+    "error_retryable": "INTEGER",
+    "drive_link": "TEXT",
+    "drive_error": "TEXT",
+    "drive_folder": "TEXT",       # thư mục con trong folder Drive chính (ngày xong job, dd-mm-yyyy)
+    "drive_pending": "INTEGER NOT NULL DEFAULT 0",
+    "drive_next_at": "TEXT",      # NULL = đẩy ngay khi tới lượt; có giá trị = chưa tới giờ thử lại
+    "drive_attempts": "INTEGER NOT NULL DEFAULT 0",
+}
+DRIVE_COLUMNS = {k: v for k, v in EXTRA_COLUMNS.items() if k.startswith("drive_")}
+
 
 def _connect():
     con = sqlite3.connect(DB_PATH, timeout=10)
@@ -57,6 +72,10 @@ def init_db():
             """
         )
         con.execute("CREATE INDEX IF NOT EXISTS idx_veo_status ON veo_jobs(status, id)")
+        have = {r[1] for r in con.execute("PRAGMA table_info(veo_jobs)")}
+        for name, kind in EXTRA_COLUMNS.items():
+            if name not in have:
+                con.execute(f"ALTER TABLE veo_jobs ADD COLUMN {name} {kind}")
         con.execute(
             """
             CREATE TABLE IF NOT EXISTS veo_prompts (
@@ -72,6 +91,15 @@ def init_db():
         if con.execute("SELECT COUNT(*) FROM veo_prompts").fetchone()[0] == 0:
             con.execute("INSERT INTO veo_prompts(name, body, is_default) VALUES (?, ?, 1)",
                         (prompts.DEFAULT_TEMPLATE_NAME, prompts.DEFAULT_TEMPLATE))
+        # Mẫu thêm sau (vd. mẫu bán hàng cho Omni, 21/12/2026): thêm đúng một lần và đặt làm mặc định lúc thêm. Ghi
+        # lại đã thêm, nên team xoá hay đổi mặc định về mẫu khác thì lần khởi động sau không bị thêm/đổi lại.
+        con.execute("CREATE TABLE IF NOT EXISTS veo_prompt_seeds (name TEXT PRIMARY KEY)")
+        for name, body in ((prompts.SALES_TEMPLATE_NAME, prompts.SALES_TEMPLATE),):
+            if con.execute("SELECT 1 FROM veo_prompt_seeds WHERE name=?", (name,)).fetchone():
+                continue
+            con.execute("UPDATE veo_prompts SET is_default=0")
+            con.execute("INSERT INTO veo_prompts(name, body, is_default) VALUES (?, ?, 1)", (name, body))
+            con.execute("INSERT INTO veo_prompt_seeds(name) VALUES (?)", (name,))
 
 
 # ---------------------------------------------------------------- mẫu prompt
@@ -221,6 +249,57 @@ def delete_job(job_id):
         con.execute("DELETE FROM veo_jobs WHERE id=?", (job_id,))
 
 
+def queue_busy():
+    """Có job Veo đang chờ hoặc đang chạy (bridge akali chỉ nhận job veo khi hàng chờ trống)."""
+    with _connect() as con:
+        return con.execute("SELECT COUNT(*) FROM veo_jobs WHERE status IN "
+                           "('pending','running','assembling','reassemble')").fetchone()[0] > 0
+
+
 def any_active():
     with _connect() as con:
         return con.execute(f"SELECT COUNT(*) FROM veo_jobs WHERE status IN {ACTIVE}").fetchone()[0] > 0
+
+
+# ---------------------------------------------------------------- hàng chờ đẩy Drive
+
+def drive_queue_fields(folder):
+    """Các cột đưa job vào hàng chờ Drive (ghi cùng lệnh với status='done'); folder None = máy không bật Drive."""
+    if folder is None:
+        return {"drive_pending": 0}
+    return {"drive_pending": 1, "drive_folder": str(folder), "drive_next_at": None, "drive_attempts": 0,
+            "drive_link": None, "drive_error": None}
+
+
+def next_drive_upload():
+    with _connect() as con:
+        r = con.execute(
+            "SELECT * FROM veo_jobs WHERE drive_pending=1 AND status='done' "
+            "AND (drive_next_at IS NULL OR drive_next_at <= datetime('now','localtime')) "
+            "ORDER BY updated_at, id LIMIT 1").fetchone()
+        return _row(r) if r else None
+
+
+def is_drive_pending(job_id):
+    with _connect() as con:
+        r = con.execute("SELECT drive_pending FROM veo_jobs WHERE id=? AND status='done'", (job_id,)).fetchone()
+        return bool(r and r[0])
+
+
+def drive_upload_succeeded(job_id, link, attempts):
+    with _connect() as con:
+        con.execute("UPDATE veo_jobs SET drive_link=?, drive_error=NULL, drive_pending=0, drive_next_at=NULL, "
+                    "drive_attempts=drive_attempts+? WHERE id=?", (link, attempts, job_id))
+
+
+def drive_upload_round_failed(job_id, error, attempts, retry_after_seconds):
+    with _connect() as con:
+        con.execute("UPDATE veo_jobs SET drive_error=?, drive_attempts=drive_attempts+?, "
+                    "drive_next_at=datetime('now','localtime',?) WHERE id=? AND drive_pending=1",
+                    (str(error)[:500], attempts, f"+{int(retry_after_seconds)} seconds", job_id))
+
+
+def drive_upload_give_up(job_id, error):
+    with _connect() as con:
+        con.execute("UPDATE veo_jobs SET drive_error=?, drive_pending=0, drive_next_at=NULL WHERE id=?",
+                    (str(error)[:500], job_id))

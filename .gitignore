@@ -22,6 +22,7 @@ wandb/
 /test
 /models/
 /venv/
+/venv
 /detect_results/
 /temp
 
@@ -46,6 +47,7 @@ wandb/
 
 !/latentsync/utils/mask*.png
 /checkpoints/
+/checkpoints
 !/assets/*
 !/docs/*
 !/internal/*.png
@@ -152,3 +154,4 @@ __pycache__/
 .veo-browser/
 .veo-browser.json
 .veo_worker.lock
+/.requirements-installed

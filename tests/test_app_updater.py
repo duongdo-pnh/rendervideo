@@ -165,6 +165,46 @@ class PackageTests(_TempRoot):
         self.assertEqual(up.requirements_changed(src, work).read_text(), SOURCE_FILES["requirements.txt"])
 
 
+class EnsureRequirementsTests(_TempRoot):
+    """Cài .deb bằng tay chỉ thay mã nguồn: backend tự pip khi requirements.txt đổi (vd. Playwright cho Veo)."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in {"MAIN_PYTHON": self.root / "venv/bin/python",
+                            "REQUIREMENTS_STAMP": self.root / ".requirements-installed"}.items():
+            p = patch.object(up, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        up.MAIN_PYTHON.parent.mkdir(parents=True)
+        up.MAIN_PYTHON.write_text("")
+        (self.root / "requirements.txt").write_text("torch==2.0\nplaywright==1.66.0\n")
+
+    def test_installs_once_per_requirements_file(self):
+        with patch.object(up, "pip_install") as pip:
+            self.assertTrue(up.ensure_requirements())       # chưa có dấu (máy cũ / .deb mới): pip
+            self.assertFalse(up.ensure_requirements())      # đã cài đúng file này: thôi
+            (self.root / "requirements.txt").write_text("playwright==1.67.0\n")
+            self.assertTrue(up.ensure_requirements())       # file đổi: pip lại
+        self.assertEqual(pip.call_count, 2)
+        self.assertEqual(pip.call_args.args[0].read_text(), "playwright==1.67.0\n")
+
+    def test_failed_pip_is_retried_next_start(self):
+        with patch.object(up, "pip_install", side_effect=RuntimeError("pip install lỗi")):
+            with self.assertRaises(RuntimeError):
+                up.ensure_requirements()
+        self.assertFalse(up.REQUIREMENTS_STAMP.exists())
+
+    def test_skips_shared_dev_venv_and_running_setup(self):
+        with patch.object(up, "pip_install") as pip:
+            (self.root / ".setup-in-progress").write_text("installing")
+            self.assertFalse(up.ensure_requirements())
+            (self.root / ".setup-in-progress").unlink()
+            shutil.move(str(self.root / "venv"), str(self.root / "real-venv"))
+            (self.root / "venv").symlink_to(self.root / "real-venv")
+            self.assertFalse(up.ensure_requirements())
+        pip.assert_not_called()
+
+
 @unittest.skipUnless(shutil.which("dpkg-deb"), "needs dpkg-deb")
 class RunOnceTests(_TempRoot):
     def setUp(self):

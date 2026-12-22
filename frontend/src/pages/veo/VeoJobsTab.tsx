@@ -1,6 +1,6 @@
 import { Checkbox } from '../../components/form/Checkbox'
 import { useCallback, useState } from 'react'
-import { AlertTriangle, Ban, CheckCircle2, ChevronDown, ChevronRight, Download, Film, Image as ImageIcon, Layers, Loader2, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, ChevronDown, ChevronRight, Cloud, CloudOff, CloudUpload, Download, Film, Image as ImageIcon, Layers, Loader2, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Card } from '../../components/Card'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
@@ -14,6 +14,7 @@ import {
   deleteVeoJob,
   listVeoJobs,
   moreVeoClips,
+  pushVeoToDrive,
   reassembleVeoJob,
   retryVeoJob,
   type VeoJob,
@@ -75,7 +76,6 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
   const [use, setUse] = useState<Set<string>>(() => new Set(job.clips.filter((c) => c.use).map((c) => c.file)))
   const chain = job.settings.mode === 'continuation'
   const original = job.settings.mode === 'original'
-  const [interpolate, setInterpolate] = useState(!!job.settings.interpolate)
   const [cleanLogo, setCleanLogo] = useState(!!job.settings.clean_logo)
   const [target, setTarget] = useState(job.target_seconds)
   const [showPrompt, setShowPrompt] = useState(false)
@@ -106,7 +106,7 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
       return n
     })
   const selectionChanged =
-    interpolate !== !!job.settings.interpolate || cleanLogo !== !!job.settings.clean_logo ||
+    !!job.settings.interpolate || cleanLogo !== !!job.settings.clean_logo ||  // job cũ 30 FPS: ghép lại ra 24 FPS
     job.clips.some((c) => c.use !== use.has(c.file)) || Math.abs(target - job.target_seconds) > 0.01
 
   const good = job.clips.filter((c) => c.use).length
@@ -126,7 +126,7 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
             <span className="text-xs text-slate-400">{job.created_at}</span>
           </div>
           <p className="text-xs text-slate-500">
-            {original ? 'Từ ảnh gốc' : chain ? 'Nối tiếp' : job.settings.mode === 'hybrid' ? 'Đảo chiều MediaPipe' : 'Xuôi + đảo ngược'} · {job.settings.interpolate ? 30 : 24} FPS{job.settings.clean_logo && ' · Xử lý nền xanh'} · Mục tiêu {job.target_seconds}s · {progress}/{job.clips_needed} clip đạt{bad > 0 && ` (đã loại ${bad} clip lỗi)`} · {job.settings.aspect} · {MODEL_NAMES[job.settings.model] ?? job.settings.model}{job.settings.final_model && ` (clip cuối: ${MODEL_NAMES[job.settings.final_model] ?? job.settings.final_model})`}
+            {job.settings.mode === 'loop' ? 'Vòng Omni (bắt đầu và kết thúc ở ảnh gốc)' : job.settings.mode === 'pool' ? 'Ghép đoạn từ ảnh gốc' : original ? 'Từ ảnh gốc' : chain ? (job.settings.reset_every ? `Nối tiếp, cứ ${job.settings.reset_every} clip quay về ảnh gốc` : 'Nối tiếp') : job.settings.mode === 'hybrid' ? 'Đảo chiều MediaPipe' : 'Xuôi + đảo ngược'} · {job.settings.interpolate ? 30 : 24} FPS{job.settings.clean_logo && ' · Xử lý nền xanh'}{job.settings.regen_frames && ' · Sửa ảnh nối (Nano Banana)'}{chain && job.settings.seam_agent === false && ' · Tắt agent'} · Mục tiêu {job.target_seconds}s · {progress}/{job.clips_needed} clip đạt{bad > 0 && ` (đã loại ${bad} clip lỗi)`} · {job.settings.aspect} · {MODEL_NAMES[job.settings.model] ?? job.settings.model}{job.settings.final_model && ` (quay về: ${MODEL_NAMES[job.settings.final_model] ?? job.settings.final_model})`}
             {job.generations > 0 && ` · ${job.generations} lượt gửi`}
             {job.policy_failures > 0 && ` · bị từ chối chính sách ${job.policy_failures} lần`}
           </p>
@@ -189,6 +189,24 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
             <a href={job.output_url} download className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700">
               <Download className="h-3.5 w-3.5" /> Tải source
             </a>
+            {job.status === 'done' && (
+              job.drive_link ? (
+                <a href={job.drive_link} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-brand-600 hover:underline dark:text-brand-400">
+                  <Cloud className="h-3.5 w-3.5" /> Đã đẩy lên Drive
+                </a>
+              ) : job.drive_pending ? (
+                <p className="flex items-start gap-1 text-xs text-amber-600" title={job.drive_error ?? ''}>
+                  <CloudOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {job.drive_next_at ? `Đẩy Drive lỗi, thử lại lúc ${job.drive_next_at}` : 'Đang chờ đẩy lên Drive'}
+                </p>
+              ) : (
+                <button type="button" disabled={busy === 'drive'} title={job.drive_error ?? ''}
+                  onClick={() => act('drive', () => pushVeoToDrive(job.id), 'Đã đưa source vào hàng chờ đẩy Drive.')}
+                  className="flex items-center gap-1 text-xs text-slate-500 hover:text-brand-600 disabled:opacity-50">
+                  <CloudUpload className="h-3.5 w-3.5" /> {job.drive_error ? 'Đẩy Drive lỗi — đẩy lại' : 'Đẩy lên Drive'}
+                </button>
+              )
+            )}
           </div>
         )}
       </div>
@@ -201,7 +219,9 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-8">
             {job.clips.map((c) => (
               <label key={c.file} title={c.qa ? (c.qa.error ? `Không tự kiểm được: ${c.qa.error}` : `Khung đầu lệch ${c.qa.start ?? '?'} · nhảy lớn nhất ${c.qa.jump ?? '?'} (giây ${c.qa.jump_at ?? '?'}) · chuyển động ${c.qa.motion ?? '?'}` +
-                  (c.qa.turn ? ` · quay đầu ở giây ${c.qa.turn.toFixed(2)} (tốc độ lúc đó ${c.qa.turn_speed ?? '?'}% bình thường)` : '')) : undefined} className={`relative cursor-pointer overflow-hidden rounded-lg border-2 ${use.has(c.file) ? 'border-brand-500' : 'border-transparent opacity-50'}`}>
+                  (c.qa.turn ? ` · quay đầu ở giây ${c.qa.turn.toFixed(2)} (tốc độ lúc đó ${c.qa.turn_speed ?? '?'}% bình thường)` : '') +
+                  (c.qa.face != null ? ` · giống mặt gốc: ảnh đầu ${c.qa.face_ref ?? '?'}, cả clip ${c.qa.face_median ?? '?'}, điểm cắt ${c.qa.face}` : '') +
+                  (c.qa.anchor_agent ? ` · agent chọn ảnh nối C${c.qa.anchor_agent.choice}/${c.qa.anchor_agent.options}: ${c.qa.anchor_agent.motion}` : '')) : undefined} className={`relative cursor-pointer overflow-hidden rounded-lg border-2 ${use.has(c.file) ? 'border-brand-500' : 'border-transparent opacity-50'}`}>
                 <video
                   src={c.url}
                   muted
@@ -221,6 +241,9 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
                     {(c.qa.keep_frames / 24).toFixed(2)}s{c.qa.tracking === false && ' · theo ảnh'}
                   </span>
                 )}
+                {c.qa?.ok && c.qa.face != null && (
+                  <span title="Độ giống mặt người mẫu ảnh gốc ở điểm cắt (1 = y hệt)" className={`absolute bottom-1 left-1 rounded px-1 text-[10px] text-white ${c.qa.face >= 0.7 ? 'bg-emerald-600/80' : c.qa.face >= 0.55 ? 'bg-amber-600/80' : 'bg-red-600/80'}`}>mặt {c.qa.face.toFixed(2)}</span>
+                )}
                 {c.qa?.ok && c.qa.turn && (
                   <span className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[10px] text-white">↺ {c.qa.turn.toFixed(1)}s</span>
                 )}
@@ -234,17 +257,16 @@ function JobCard({ job, onChanged }: { job: VeoJob; onChanged: () => void }) {
           </div>
           {stopped && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Checkbox label="Nội suy 30 FPS" checked={interpolate} onChange={setInterpolate} />
               <Checkbox label="Xử lý logo trên nền xanh" checked={cleanLogo} onChange={setCleanLogo} />
               <span className="text-xs text-slate-500">Thời lượng</span>
               <input type="number" min={10} max={600} value={target} onChange={(e) => setTarget(Number(e.target.value) || 0)}
                 className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-900" />
               <span className="text-xs text-slate-500">giây</span>
               <Button disabled={!use.size || (!selectionChanged && job.status === 'done')} loading={busy === 'assemble'}
-                onClick={() => act('assemble', () => reassembleVeoJob(job.id, { use: [...use], target_seconds: target, interpolate, clean_logo: cleanLogo }), 'Đang ghép lại source.')}>
+                onClick={() => act('assemble', () => reassembleVeoJob(job.id, { use: [...use], target_seconds: target, clean_logo: cleanLogo }), 'Đang ghép lại source.')}>
                 <Layers className="h-3.5 w-3.5" /> Ghép lại với {use.size} clip
               </Button>
-              {use.size > 0 && job.clips.filter((c) => use.has(c.file)).reduce((sum, c) => sum + (original ? ((c.qa?.keep_frames ?? 168) + 12) / 24 : chain ? ((c.qa?.keep_frames ?? 192) - 1) / 24 : 2 * (c.qa?.turn ?? job.settings.keep_seconds)), chain ? 1/24 : 0) < target && (
+              {use.size > 0 && job.clips.filter((c) => use.has(c.file)).reduce((sum, c) => sum + (job.settings.mode === 'pool' ? (c.qa?.keep_frames ?? 192) / 24 : job.settings.mode === 'loop' ? ((c.qa?.keep_frames ?? 192) + 4) / 24 : original ? ((c.qa?.keep_frames ?? 168) + 12) / 24 : chain ? ((c.qa?.keep_frames ?? 192) - 1) / 24 : 2 * (c.qa?.turn ?? job.settings.keep_seconds)), chain ? 1/24 : 0) < target && (
                 <span className="text-xs text-amber-600">{chain ? 'Chưa đủ thời lượng. Dùng Tạo thêm để nối dài.' : 'Ít clip, sẽ dùng lặp lại cho đủ thời lượng.'}</span>
               )}
             </div>

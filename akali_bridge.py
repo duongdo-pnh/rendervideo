@@ -60,6 +60,12 @@ WAN2_ENGINE = "wan2"
 TBDUB_ENGINE = "tbdub"
 _WAN2_BATCH_PREFIX = "wan2:"  # akali_batches.batch_id = "wan2:<render job id>"
 _WAN2_UPLOADING_PROGRESS = 97  # render xong, đang đẩy lên Drive
+# Tạo source Veo 3 trên Google Flow (doc_api/AKALI_VEO.md): 1 ảnh -> 1 source, không dùng GPU. Job chạy ở
+# veo_worker.py (hàng chờ veo_jobs), source tự đẩy vào folder Drive veo__job<id>.
+VEO_ENGINE = "veo"
+_VEO_BATCH_PREFIX = "veo:"    # akali_batches.batch_id = "veo:<id veo_jobs>"
+_VEO_UPLOADING_PROGRESS = 97
+_VEO_WORKER_GRACE = 300       # giây veo_worker không chạy (job đứng chờ) trước khi trả job cho máy khác
 
 _RUNNING = True
 _LOCK_FILE = None
@@ -218,8 +224,9 @@ def _claim_engines():
     đã cài TBDub và GPU đủ VRAM (tbdub_adapter.unavailable_reason); wan2 chỉ khi
     đã tự cài xong bản Wan-Animate-2 (và không đang cài dở), GPU đủ VRAM và driver NVIDIA đủ mới
     (wan2_adapter.unavailable_reason). Máy còn bản Wan2 cũ thì chưa khai báo wan2 cho tới khi tự
-    cài lại xong. Tính lại mỗi lần vì máy có thể vừa tự cài xong giữa chừng. Kiểm tra lỗi thì bỏ
-    engine đó đi, không bao giờ làm hỏng claim."""
+    cài lại xong. veo (tạo source trên Google Flow, không dùng GPU) khi đã đăng nhập Flow, còn tín dụng, bật
+    Drive và hàng chờ Veo trống (_veo_unavailable). Tính lại mỗi lần vì máy có thể vừa tự cài xong giữa chừng.
+    Kiểm tra lỗi thì bỏ engine đó đi, không bao giờ làm hỏng claim."""
     engines = ["musetalk"]
     try:
         if not gpu_info.latentsync_blocked():
@@ -241,6 +248,11 @@ def _claim_engines():
             engines.append(TBDUB_ENGINE)
     except Exception as e:
         _log(f"không kiểm tra được tbdub, bỏ khỏi engines: {e}")
+    try:
+        if _veo_unavailable() is None:
+            engines.append(VEO_ENGINE)
+    except Exception as e:
+        _log(f"không kiểm tra được veo, bỏ khỏi engines: {e}")
     return engines
 
 
@@ -846,6 +858,9 @@ def _drop_on_conflict(akali_job_id, batch_id, excel_stem, reason, where):
         _abandon_batch(akali_job_id, batch_id, excel_stem, f"akali báo canceled ({where})")
         return
     _mark_batch(akali_job_id, "abandoned")
+    if batch_id.startswith(_VEO_BATCH_PREFIX):
+        # Job veo đã sang máy khác: source của máy này không được lên folder veo__job<id> nữa.
+        _stop_veo_job(int(batch_id[len(_VEO_BATCH_PREFIX):]), f"akali báo {reason}")
     if batch_id.startswith(_WAN2_BATCH_PREFIX):
         # Job wan2 đã sang máy khác: video của máy này mà vẫn lên folder wan2__job<id> thì
         # folder có 2 video, trái cam kết "đúng 1 mp4" (doc_api/AKALI_WAN2.md §4.4). Dừng render
@@ -903,6 +918,11 @@ def _abandon_batch(akali_job_id, batch_id, excel_stem, reason):
     nốt. Làm ngược lại thì crash giữa chừng là kẹt 'running' mãi mãi.
     """
     _mark_batch(akali_job_id, "abandoned")
+
+    if batch_id.startswith(_VEO_BATCH_PREFIX):
+        _stop_veo_job(int(batch_id[len(_VEO_BATCH_PREFIX):]), f"huỷ ({reason})")
+        shutil.rmtree(_workdir() / str(akali_job_id), ignore_errors=True)
+        return
 
     removed = tts_db.delete_unstarted_in_batch(batch_id)
     cancelled = db.request_cancel_by_drive_folder(excel_stem)
@@ -1068,6 +1088,9 @@ def _finish_batch(akali_job_id, claim_token, batch_id, excel_stem):
     if batch_id.startswith(_WAN2_BATCH_PREFIX):
         _finish_wan2(akali_job_id, claim_token, batch_id, excel_stem)
         return
+    if batch_id.startswith(_VEO_BATCH_PREFIX):
+        _finish_veo(akali_job_id, claim_token, batch_id, excel_stem)
+        return
     outcome, succeeded, cancelled = _wait_for_batch(akali_job_id, claim_token, batch_id, excel_stem)
 
     if outcome in _CONFLICT_REASONS:
@@ -1160,6 +1183,316 @@ def _fail_unsaved(akali_job_id, claim_token, error, retryable):
     shutil.rmtree(_workdir() / str(akali_job_id), ignore_errors=True)
 
 
+# ---------------------------------------------------------------- engine veo (doc_api/AKALI_VEO.md)
+
+def _veo_jobs_dir():
+    return ROOT / "uploads" / "veo"
+
+
+def _veo_folder_name(akali_job_id):
+    return f"veo__job{akali_job_id}"
+
+
+def _veo_worker_running():
+    from veo_source import flow
+    try:
+        return flow._pid_alive(int((ROOT / ".veo_worker.lock").read_text().strip()))
+    except (OSError, ValueError):
+        return False
+
+
+# Công tắc "Nhận job Veo từ akali" (tab Tạo source Veo3). Lưu trong jobs.db (app_config) chứ không trong .env:
+# bản app cài từ .deb không có chỗ sửa .env, và mỗi máy tự quyết theo tài khoản Flow của nó. Mặc định tắt.
+VEO_CONFIG_KEY = "akali_veo_enabled"
+
+
+def veo_enabled():
+    return db.get_config(VEO_CONFIG_KEY, "0") == "1"
+
+
+def set_veo_enabled(on):
+    db.set_config(VEO_CONFIG_KEY, "1" if on else "0")
+
+
+def _veo_unavailable():
+    """None nếu máy nhận job veo được ngay (§1), không thì lý do. Chỉ khi người vận hành bật "Nhận job Veo từ
+    akali" ở tab Tạo source Veo3 (veo_enabled)."""
+    if not veo_enabled():
+        return "chưa bật nhận job Veo từ akali"
+    try:
+        import playwright  # noqa: F401
+    except ImportError:
+        return "chưa cài Playwright"
+    from veo_source import db as vdb, flow
+    browser = flow.browser_status()
+    if not browser["chrome"]:
+        return "máy không có Google Chrome"
+    if not _veo_worker_running():
+        return "veo_worker không chạy"
+    if browser["logged_in"] is not True:
+        return "trình duyệt Veo chưa đăng nhập Google"
+    if flow.credits_out():
+        return "tài khoản Flow hết tín dụng"
+    if not gdrive.drive_enabled():
+        return "máy chưa bật upload Google Drive"
+    if vdb.queue_busy():
+        return "hàng chờ Veo của máy đang có job"
+    return None
+
+
+def _identify_veo_image(folder):
+    """Đúng 1 ảnh người mẫu (§3), nhận theo đuôi file; file khác bỏ qua."""
+    images = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in _IMAGE_EXTS)
+    if len(images) != 1:
+        raise BridgeFailure(f"cần đúng 1 ảnh người mẫu (.png/.jpg/.webp), thấy {len(images)}", retryable=False)
+    return images[0]
+
+
+def _veo_options(params):
+    """params akali (§4.1) -> kwargs của veo_source.jobs.create. Mặc định = cách đang dùng ở máy render: nối tiếp
+    bằng khung cuối, clip nối tiếp Veo 3.1 Lite (giữ khung đầu sát ảnh nối: lệch 1,5-1,9; Omni vẽ lại, lệch 2,9-4,1 —
+    job 41 chỗ nối giật gấp 4 lần chuyển động thường), cứ 3 clip thì clip thứ 3 quay về ảnh gốc bằng Omni 1.2 Flash
+    (khung "Kết thúc"; sớm hơn nếu ảnh nối hỏng mặt), agent Antigravity chọn ảnh nối / tả động tác / chọn cách cắt
+    chỗ nối, không sửa ảnh nối bằng Nano Banana (mặt đổi ở chỗ nối nhìn như biến hình, job 38), xuất 24 FPS. Giá trị
+    sai: BridgeFailure(retryable=False) — máy khác cũng sai y hệt."""
+    def number(key, default, kind=float):
+        value = params.get(key)
+        if value in (None, ""):
+            return default
+        try:
+            return kind(value)
+        except (TypeError, ValueError):
+            raise BridgeFailure(f"{key} không hợp lệ: {value!r}", retryable=False) from None
+
+    if params.get("target_seconds") in (None, ""):
+        raise BridgeFailure("thiếu params.target_seconds", retryable=False)
+    model = params.get("model") or "lite"
+    return {
+        "target_seconds": number("target_seconds", 90),
+        "options": {"gioi_tinh": params.get("gioi_tinh"), "tu_the": params.get("tu_the"),
+                    "cam_san_pham": _flag(params, "cam_san_pham", False), "nhay_cam": _flag(params, "nhay_cam", False),
+                    "ghi_chu": str(params.get("ghi_chu") or "")[:1000]},
+        "prompt": params.get("prompt") or "",
+        "aspect": params.get("aspect") or "9:16",
+        "model": model,
+        "final_model": params.get("final_model") or "omni",
+        "mode": params.get("mode") if params.get("mode") in ("pool", "loop") else "continuation",
+        "reset_every": number("reset_every", 3, int),  # 2 clip nối tiếp + 1 clip quay về ảnh gốc
+        "interpolate": False,  # xuất 24 FPS như Veo; bỏ qua params.interpolate
+        "clean_logo": _flag(params, "clean_logo", False),
+        "regen_frames": _flag(params, "regen_frames", False),
+        "seam_agent": _flag(params, "seam_agent", True),
+        "lite_only": _flag(params, "lite_only", True) and model == "lite",  # mặc định toàn Lite, không Omni
+        "agent_cuts": _flag(params, "agent_cuts", False),  # thử nghiệm: agy quyết định hết chỗ cắt
+    }
+
+
+def _prepare_and_submit_veo(akali_job_id, folder, params):
+    """Nhận ảnh, kiểm params, dọn folder kết quả, tạo 1 job Veo. Trả (batch_id, tên folder kết quả, None)."""
+    from veo_source import db as vdb, jobs
+
+    image = _identify_veo_image(folder)
+    options = _veo_options(params)
+    if not gdrive.drive_enabled():
+        raise BridgeFailure("máy render chưa bật upload Google Drive", retryable=True)
+
+    folder_name = _veo_folder_name(akali_job_id)
+    try:  # "Chạy lại" giữ nguyên id: folder có thể còn source của lần trước -> akali tính point 2 lần (§4.5)
+        trashed = gdrive.trash_folder_contents(_result_folder_id(folder_name))
+    except Exception as e:
+        raise BridgeFailure(f"không dọn được folder kết quả {folder_name} trên Drive: {e}", retryable=True) from e
+    if trashed:
+        _log(f"job #{akali_job_id}: folder {folder_name} còn {len(trashed)} file cũ — đã chuyển vào thùng rác")
+
+    vdb.init_db()
+    try:
+        job = jobs.create(_veo_jobs_dir(), image.read_bytes(), image.suffix, name=f"veo_job{akali_job_id}",
+                          stem=image.stem, drive_folder=folder_name, **options)
+    except jobs.JobError as e:
+        raise BridgeFailure(f"tham số Veo không hợp lệ: {e}", retryable=False) from e
+    _log(f"job #{akali_job_id}: Veo job #{job['id']} ({image.name}, {job['settings'].get('mode')}, "
+         f"{job['target_seconds']:g}s, cần {job['clips_needed']} clip) -> Drive/{folder_name}")
+    return f"{_VEO_BATCH_PREFIX}{job['id']}", folder_name, None
+
+
+def _veo_progress(job):
+    """§4.2: 1 mở Flow, 2→90 theo clip đạt / clip cần, 90→96 ghép, 97 đẩy Drive."""
+    status = job["status"]
+    if status == "done":
+        return _VEO_UPLOADING_PROGRESS
+    if status in ("assembling", "reassemble"):
+        return 93
+    if status == "running":
+        good = sum(1 for c in job.get("clips") or [] if c.get("use", True) and (c.get("qa") or {}).get("ok", True))
+        return 2 + int(88 * min(1.0, good / max(1, job.get("clips_needed") or 1)))
+    return 1
+
+
+def _wait_for_veo(akali_job_id, claim_token, veo_job_id):
+    """Heartbeat tới khi job Veo có kết quả cuối. Trả (outcome, job): done | failed | cancelled |
+    cancel_requested | login | no_worker | drive_quota | drive_failed | missing | stopped, hoặc reason của 409."""
+    from veo_source import db as vdb, flow
+
+    next_heartbeat, worker_gone = 0.0, None
+    while _RUNNING:
+        job = vdb.get_job(veo_job_id)
+        if _batch_cancel_requested(akali_job_id):
+            return "cancel_requested", job
+        if job is None:
+            return "missing", None
+        now = time.monotonic()
+        if now >= next_heartbeat:
+            reason = heartbeat(akali_job_id, claim_token, _veo_progress(job))
+            if reason:
+                return reason, job
+            next_heartbeat = now + _heartbeat_seconds()
+
+        status = job["status"]
+        if status in ("failed", "cancelled"):
+            return status, job
+        if status == "pending" and flow.browser_status().get("logged_in") is False:
+            return "login", job  # worker để job chờ đăng nhập lại — không giữ lease, akali giao máy khác
+        if status != "done" and not _veo_worker_running():
+            worker_gone = worker_gone or now
+            if now - worker_gone >= _VEO_WORKER_GRACE:
+                return "no_worker", job
+        else:
+            worker_gone = None
+        if status == "done":
+            if job.get("drive_link"):
+                return "done", job
+            error = job.get("drive_error")
+            if error:
+                return ("drive_quota" if _is_drive_quota_error(error) else "drive_failed"), job
+            if not job.get("drive_pending"):
+                return "drive_failed", job
+        time.sleep(min(5.0, _heartbeat_seconds()))
+    return "stopped", None
+
+
+def _veo_report(job):
+    """§4.4 — gửi kèm /complete."""
+    info = job.get("output_info") or {}
+    clips = job.get("clips") or []
+    return {
+        "engine": VEO_ENGINE,
+        "duration": info.get("duration"),
+        "width": info.get("width"),
+        "height": info.get("height"),
+        "clips_generated": len(clips),
+        "clips_used": sum(1 for c in clips if c.get("use", True)),
+        "clips_rejected": sum(1 for c in clips if not (c.get("qa") or {}).get("ok", True)),
+        "generations": job.get("generations"),
+        "policy_rejections": job.get("policy_failures"),
+        "model": job["settings"].get("model"),
+        "mode": job["settings"].get("mode"),
+        "source_check": info.get("check"),
+    }
+
+
+def _stop_veo_job(veo_job_id, why):
+    """Job Veo không còn là của máy này (huỷ, sang máy khác, đã /fail): dừng tạo clip và rút source khỏi hàng
+    chờ Drive — source lên folder veo__job<id> sau đó thì folder có 2 video, akali tính point 2 lần."""
+    from veo_source import db as vdb
+    job = vdb.get_job(veo_job_id)
+    if job is None:
+        return
+    if job["status"] not in ("done", "failed", "cancelled"):
+        vdb.request_cancel(veo_job_id)
+    if job.get("drive_pending"):
+        vdb.drive_upload_give_up(veo_job_id, f"bỏ đẩy Drive: {why}")
+    _log(f"Veo job #{veo_job_id}: dừng ({why})")
+
+
+def _finish_veo(akali_job_id, claim_token, batch_id, folder_name):
+    veo_job_id = int(batch_id[len(_VEO_BATCH_PREFIX):])
+    outcome, job = _wait_for_veo(akali_job_id, claim_token, veo_job_id)
+
+    if outcome in _CONFLICT_REASONS:
+        _drop_on_conflict(akali_job_id, batch_id, folder_name, outcome, "/heartbeat")
+        return
+    if outcome == "stopped":
+        _log(f"job #{akali_job_id}: bridge đang tắt — lần chạy sau nối tiếp qua akali_batches")
+        return
+    if outcome in ("cancel_requested", "cancelled"):
+        _report_local_cancel(akali_job_id, claim_token, "người dùng dừng job ở máy render")
+        _abandon_batch(akali_job_id, batch_id, folder_name, "huỷ ở máy render")
+        return
+
+    failure = None
+    if outcome == "missing":
+        failure = (f"job Veo #{veo_job_id} không còn trên máy render", True)
+    elif outcome == "failed":
+        retryable = job.get("error_retryable")
+        failure = (job.get("error") or "tạo source Veo lỗi", retryable is None or bool(retryable))
+    elif outcome == "login":
+        failure = ("Trình duyệt Veo trên máy render mất đăng nhập Google", True)
+    elif outcome == "no_worker":
+        failure = ("veo_worker trên máy render không chạy", True)
+    elif outcome == "drive_quota":
+        failure = (f"Drive máy render hết dung lượng — dọn Drive rồi bấm Chạy lại ({job.get('drive_error')})", False)
+    elif outcome == "drive_failed":
+        failure = (f"upload Drive lỗi: {job.get('drive_error') or 'source không vào hàng chờ Drive'}. "
+                   f"Source vẫn ở máy render: {job.get('output_path')}", True)
+    if failure:
+        _stop_veo_job(veo_job_id, f"/fail — {failure[0]}")
+        _log(f"job #{akali_job_id}: /fail retryable={failure[1]} — {failure[0]}")
+        reason = fail(akali_job_id, claim_token, failure[0], retryable=failure[1])
+        if reason:
+            _log(f"job #{akali_job_id}: /fail 409 reason={reason} — job đã không còn của máy này")
+        _mark_batch(akali_job_id, "abandoned")
+        return
+
+    # Ngay trước /complete: folder chỉ được còn đúng source của job này (§4.5).
+    try:
+        keep = gdrive.file_id_from_link(job["drive_link"])
+        if not keep:
+            raise RuntimeError(f"không đọc được file id từ {job['drive_link']}")
+        folder_id = _result_folder_id(folder_name)
+        trashed = gdrive.trash_folder_contents(folder_id, keep_file_id=keep)
+        if trashed:
+            _log(f"job #{akali_job_id}: folder kết quả có thêm {len(trashed)} file lạ — đã chuyển vào thùng rác: {trashed}")
+        output_url = f"https://drive.google.com/drive/folders/{folder_id}"
+    except Exception as e:
+        _log(f"job #{akali_job_id}: chưa dọn được folder kết quả (còn giữ lease, thử lại vòng sau) — {e}")
+        return
+    try:
+        report = _veo_report(job)
+    except Exception as e:  # report là tuỳ chọn
+        _log(f"job #{akali_job_id}: không dựng được report, gửi /complete không kèm — {e}")
+        report = None
+    _report_complete(akali_job_id, claim_token, batch_id, folder_name, output_url, report)
+
+
+def _resync_veo(akali_job_id, batch):
+    """Đẩy lại source Veo còn trên máy (job đã xong) — như _resync_one cho render job."""
+    from veo_source import db as vdb
+    job = vdb.get_job(int(batch["batch_id"][len(_VEO_BATCH_PREFIX):]))
+    path = (job or {}).get("output_path")
+    if not job or job["status"] != "done" or not path or not Path(path).is_file():
+        report_resync(akali_job_id, "unavailable", error="source không còn trên máy render")
+        return
+    if job.get("drive_link"):
+        report_resync(akali_job_id, "done", uploaded=0)
+        return
+    if report_resync(akali_job_id, "uploading"):
+        return
+    vdb.update(job["id"], **vdb.drive_queue_fields(job.get("drive_folder") or batch["excel_stem"]))
+    deadline = time.monotonic() + _RESYNC_WAIT_SECONDS
+    while _RUNNING and time.monotonic() < deadline:
+        job = vdb.get_job(job["id"]) or {}
+        if job.get("drive_link") or job.get("drive_error") or not job.get("drive_pending"):
+            break
+        time.sleep(5)
+    if not _RUNNING:
+        return
+    if job.get("drive_link"):
+        report_resync(akali_job_id, "done", uploaded=1)
+    else:
+        report_resync(akali_job_id, "failed", uploaded=0,
+                      error=job.get("drive_error") or "chưa đẩy xong (veo_worker có đang chạy?)")
+
+
 def _handle_job(job):
     akali_job_id = job["id"]
     claim_token = job["claim_token"]
@@ -1176,6 +1509,8 @@ def _handle_job(job):
             folder = _download_batch_folder(akali_job_id, job.get("drive_file_id"))
             if params.get("engine") == WAN2_ENGINE:
                 batch_id, excel_stem, excel_errors = _prepare_and_submit_wan2(akali_job_id, folder, params)
+            elif params.get("engine") == VEO_ENGINE:
+                batch_id, excel_stem, excel_errors = _prepare_and_submit_veo(akali_job_id, folder, params)
             else:
                 batch_id, excel_stem, excel_errors = _prepare_and_submit(akali_job_id, folder, params)
         except BridgeFailure as e:
@@ -1295,6 +1630,9 @@ def _resync_one(job):
     if batch["status"] == "running":
         # Job lại đang chạy trên máy này (akali giao lại): vòng chờ batch tự đẩy Drive và
         # /complete sẽ xoá yêu cầu. Để yên, không báo gì.
+        return
+    if batch["batch_id"].startswith(_VEO_BATCH_PREFIX):
+        _resync_veo(akali_job_id, batch)
         return
     # Chỉ video đã render xong mà chưa có trên Drive. Dòng render hỏng thì không có gì
     # để đẩy — phần đó phải "Chạy lại". Dòng đã có drive_link thì không đẩy lại (ra video trùng).
@@ -1417,6 +1755,11 @@ def main():
     db.init_db()
     tts_db.init_db()
     _init_batches_table()
+    try:
+        from veo_source import db as vdb
+        vdb.init_db()
+    except Exception as e:  # thiếu thư viện Veo: chỉ không nhận engine veo
+        _log(f"không mở được bảng job Veo ({e}) — không nhận engine veo")
     _log(f"bridge started; worker_id={_worker_id()} url={_base_url()}")
 
     # Bước 0 (mục 6) — đối soát TRƯỚC khi claim, rồi mới nối lại batch còn dở.

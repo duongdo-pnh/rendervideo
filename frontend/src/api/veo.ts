@@ -13,7 +13,7 @@ export interface VeoOptions {
 
 export type VeoModel = 'lite' | 'fast' | 'quality' | 'omni'
 /** original: mọi clip từ ảnh gốc, nối bằng nội suy; continuation: nối tiếp; hybrid/reverse: đảo chiều. */
-export type VeoMode = 'original' | 'reverse' | 'continuation' | 'hybrid'
+export type VeoMode = 'original' | 'reverse' | 'continuation' | 'hybrid' | 'pool' | 'loop'
 
 export interface VeoSettings {
   mode?: VeoMode
@@ -21,8 +21,16 @@ export interface VeoSettings {
   clean_logo?: boolean
   aspect: '9:16' | '16:9'
   model: VeoModel
-  /** Nối tiếp: model riêng cho clip cuối (về khung đầu clip 1). */
+  /** Nối tiếp: model clip quay về ảnh gốc (Omni bám khung “Kết thúc”). */
   final_model?: VeoModel
+  /** Nối tiếp: cứ N clip thì clip thứ N quay về ảnh gốc (Omni) và clip sau bắt đầu lại từ ảnh gốc; 0/thiếu = tắt. */
+  reset_every?: number
+  /** Nối tiếp: sửa ảnh nối bằng Nano Banana (giữ tư thế, đưa mặt/màu về ảnh gốc) trước mỗi clip. */
+  regen_frames?: boolean
+  /** false = không hỏi agent Antigravity (ảnh nối, động tác, chỗ nối); thiếu = bật. */
+  seam_agent?: boolean
+  lite_only?: boolean
+  agent_cuts?: boolean
   outputs: number
   keep_seconds: number
   blend_frames: number
@@ -44,6 +52,8 @@ export interface VeoStatus {
   playwright: boolean
   worker: boolean
   flow_url: string
+  /** Nhận job engine veo từ akali: công tắc của máy + lý do chưa nhận được (null = sẵn sàng). */
+  akali?: { enabled: boolean; reason: string | null }
   defaults: VeoSettings & { target_seconds: number }
 }
 
@@ -55,7 +65,7 @@ export interface VeoClip {
   policy_level?: number
   /** Kết quả tự kiểm: khung đầu so với ảnh gốc (start), bước nhảy lớn nhất (jump, ở giây jump_at), chuyển động (motion). */
   motion_prompt?: string
-  qa?: VeoCheck & { keep_frames?: number; tracking?: boolean; start?: number; turn?: number; turn_speed?: number }
+  qa?: VeoCheck & { keep_frames?: number; tracking?: boolean; start?: number; turn?: number; turn_speed?: number; face?: number | null; face_ref?: number | null; face_median?: number | null; anchor_agent?: { choice: number; options: number; motion: string; reason: string } }
 }
 
 export interface VeoCheck {
@@ -88,6 +98,11 @@ export interface VeoJob {
   output_url: string | null
   output_info: { duration: number; clips_used: number; pairs: number; width: number; height: number; check?: VeoCheck } | null
   debug_url: string | null
+  /** Đẩy source lên Google Drive (như job render): link khi xong, pending khi đang chờ/thử lại. */
+  drive_link: string | null
+  drive_error: string | null
+  drive_pending: boolean
+  drive_next_at: string | null
   created_at: string
   updated_at: string
 }
@@ -108,6 +123,7 @@ export interface VeoPromptList {
 export const getVeoStatus = () => api.get<VeoStatus>('/api/veo/status')
 export const openVeoBrowser = () => api.post<VeoStatus>('/api/veo/browser/open')
 export const checkVeoLogin = () => api.post<VeoStatus>('/api/veo/browser/check')
+export const setVeoAkali = (enabled: boolean) => api.post<VeoStatus>('/api/veo/akali', { enabled })
 export const closeVeoBrowser = () => api.post<VeoStatus>('/api/veo/browser/close')
 
 export const listVeoPrompts = () => api.get<VeoPromptList>('/api/veo/prompts')
@@ -126,4 +142,5 @@ export const reassembleVeoJob = (
   id: number,
   body: { use: string[]; interpolate?: boolean; clean_logo?: boolean; target_seconds?: number; keep_seconds?: number; blend_frames?: number; turn_min_seconds?: number },
 ) => api.post<VeoJob>(`/api/veo/jobs/${id}/assemble`, body)
+export const pushVeoToDrive = (id: number) => api.post<VeoJob>(`/api/veo/jobs/${id}/drive`)
 export const deleteVeoJob = (id: number) => api.del<{ ok: boolean }>(`/api/veo/jobs/${id}`)

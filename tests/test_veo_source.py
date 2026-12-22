@@ -73,6 +73,18 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Tư thế ngồi", text)
         self.assertNotIn("Cô ", text)
 
+    def test_sales_template_uses_natural_gestures_and_keeps_the_mouth_closed(self):
+        free = prompts.base_prompt(prompts.SALES_TEMPLATE, {"gioi_tinh": "nu", "tu_the": "dung"})
+        self.assertIn("Cô đang giới thiệu", free)
+        self.assertIn(prompts.GESTURES_FREE, free)
+        self.assertIn("môi khép", free)
+        self.assertIn("Không nói", free)
+        self.assertNotIn("{", free)
+        held = prompts.base_prompt(prompts.SALES_TEMPLATE, {"gioi_tinh": "nam", "tu_the": "ngoi", "cam_san_pham": True})
+        self.assertIn(prompts.GESTURES_PRODUCT, held)
+        self.assertNotIn(prompts.PRODUCT_GUARD, held)  # đoạn cầm sản phẩm đã dặn không buông
+        self.assertIn("không đứng dậy", held)
+
     def test_custom_template_without_hands_placeholder_still_guards_product(self):
         text = prompts.base_prompt("{Nguoi} đứng yên.", {"cam_san_pham": True, "ghi_chu": "Nền trắng."})
         self.assertTrue(text.startswith("Cô đứng yên."))
@@ -341,14 +353,39 @@ class _TempDb:
 
 
 class DbTests(unittest.TestCase):
+    def test_existing_job_table_gets_the_drive_columns(self):
+        import sqlite3
+        from veo_source import db as vdb
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            with sqlite3.connect(tmp / "jobs.db") as con:
+                con.execute("CREATE TABLE veo_jobs (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT, "
+                            "image_path TEXT NOT NULL, options TEXT, prompt TEXT NOT NULL, template_id INTEGER, "
+                            "target_seconds REAL NOT NULL, settings TEXT, clips_needed INTEGER NOT NULL, "
+                            "clips TEXT, output_path TEXT, output_info TEXT, policy_failures INTEGER DEFAULT 0, "
+                            "generations INTEGER DEFAULT 0, cancel_requested INTEGER DEFAULT 0, message TEXT, "
+                            "error TEXT, debug TEXT, created_at TEXT, updated_at TEXT)")
+                con.execute("INSERT INTO veo_jobs(name, status, image_path, prompt, target_seconds, clips_needed) "
+                            "VALUES ('cũ', 'done', 'a.png', 'p', 60, 8)")
+            with mock.patch.object(vdb, "DB_PATH", tmp / "jobs.db"):
+                vdb.init_db()
+                job = vdb.get_job(1)
+            self.assertEqual(job["drive_pending"], 0)
+            self.assertIsNone(job["drive_link"])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_default_template_is_seeded_once(self):
         with _TempDb() as vdb:
             vdb.init_db()
             rows = vdb.list_prompts()
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["body"], prompts.DEFAULT_TEMPLATE)
-            self.assertFalse(vdb.delete_prompt(rows[0]["id"]))  # luôn còn ít nhất một mẫu
+            self.assertEqual([r["body"] for r in rows], [prompts.SALES_TEMPLATE, prompts.DEFAULT_TEMPLATE])
+            self.assertEqual(vdb.default_prompt()["name"], prompts.SALES_TEMPLATE_NAME)  # mẫu bán hàng (Omni)
+            self.assertTrue(vdb.delete_prompt(rows[0]["id"]))
+            self.assertFalse(vdb.delete_prompt(rows[1]["id"]))  # luôn còn ít nhất một mẫu
             other = vdb.save_prompt("Nam ngồi", "{Nguoi} ngồi.", is_default=True)
+            vdb.init_db()  # khởi động lại: mẫu đã xoá không quay lại, mặc định của team giữ nguyên
+            self.assertEqual([r["name"] for r in vdb.list_prompts()], ["Nam ngồi", prompts.DEFAULT_TEMPLATE_NAME])
             self.assertEqual(vdb.default_prompt()["id"], other["id"])
             self.assertTrue(vdb.delete_prompt(other["id"]))
             self.assertEqual(vdb.default_prompt()["is_default"], 1)
@@ -382,6 +419,8 @@ class _FakeSession:
 
     prompts_sent = []
     end_frames = []
+    starts = []
+    models = []
     policy_on = set()
 
     def __init__(self, debug_dir, log=print):
@@ -404,12 +443,14 @@ class _FakeSession:
         pass
 
     def apply_settings(self, **kw):
-        pass
+        _FakeSession.models.append(kw.get("model"))
+        return {"model": "Omni 1.2 Flash"} if kw.get("model") == "omni" else {}
 
     def generate(self, prompt, image_path, expected, timeout=None, on_wait=None, end_image_path=None):
         from veo_source import flow
         _FakeSession.prompts_sent.append(prompt)
         _FakeSession.end_frames.append(end_image_path)
+        _FakeSession.starts.append(Path(image_path).name)
         n = len(_FakeSession.prompts_sent)
         if on_wait:
             on_wait(5, 0)
@@ -430,13 +471,18 @@ class WorkerTests(unittest.TestCase):
         self.patches = [mock.patch.object(veo_worker, "JOBS_DIR", self.tmp / "veo"),
                         mock.patch.object(veo_worker.flow, "FlowSession", _FakeSession),
                         mock.patch.object(veo_worker.time, "sleep", lambda s: None),
-                        mock.patch.object(veo_worker, "_check_size", return_value=None)]
+                        mock.patch.object(veo_worker, "_check_size", return_value=None),
+                        # render.render bị giả trong các test này (không ghi video) -> bỏ lượt làm đều nhịp
+                        mock.patch.object(veo_worker.render, "even_pace", return_value={"max_shift": 0}),
+                        mock.patch.object(veo_worker.seam_agent, "available", return_value=False)]
         for p in self.patches:
             p.start()
         self.db = _TempDb()
         self.vdb = self.db.__enter__()
         _FakeSession.prompts_sent = []
         _FakeSession.end_frames = []
+        _FakeSession.starts = []
+        _FakeSession.models = []
         _FakeSession.policy_on = set()
         self.assembled = []
 
@@ -517,11 +563,104 @@ class WorkerTests(unittest.TestCase):
         parts = encode.call_args.args[0]
         self.assertEqual([Path(p[0]).name for p in parts], ["clip_01.mp4", "clip_03.mp4", "clip_04.mp4"])
         self.assertEqual(parts[0][1:], (168, "end", None, "start"))
-        self.assertEqual(encode.call_args.kwargs, {"seam_frames": self.w.JOIN_FRAMES,
-                                                   "join_frames": self.w.JOIN_FRAMES})
+        self.assertEqual(encode.call_args.kwargs, {"join_frames": self.w.JOIN_FRAMES})  # không nội suy về đầu
         self.assertEqual(start.call_args.kwargs, {"default": str(self.tmp / "in.png")})
-        self.assertEqual(self.w._covered(done["clips"], settings), 3 * (168 + self.w.JOIN_FRAMES) / 24)
+        self.assertEqual(self.w._covered(done["clips"], settings), (3 * 168 + 2 * self.w.JOIN_FRAMES) / 24)
         self.assertEqual(self.assembled, [])
+
+    def test_loop_mode_uses_the_image_as_start_and_end_and_joins_with_few_frames(self):
+        # Vòng Omni: mỗi lượt 2 video Omni, Bắt đầu = Kết thúc = ảnh gốc; clip agy thấy hỏng giữa chừng bị loại (không
+        # cắt giữa clip được) và tạo bù; ghép theo thứ tự với LOOP_JOIN_FRAMES khung chuyển tiếp.
+        job = self._job(needed=2, outputs=2)
+        settings = {"mode": "loop", "outputs": 2, "model": "omni"}
+        self.vdb.update(job["id"], settings=settings, target_seconds=20)
+        job.update(settings=settings, target_seconds=20)
+        sent = []
+        real_generate = _FakeSession.generate
+        def generate(session, prompt, image_path, expected, **kw):
+            sent.append((Path(image_path).name, Path(kw["end_image_path"]).name))
+            return real_generate(session, prompt, image_path, expected, **kw)
+        checks = []
+        def check(path, original, check_cancel, **kw):
+            checks.append(kw)
+            return {"ok": True, "problem": None, "keep_frames": 190, "drift": 0.05}
+        def review(work_dir, path, original, log, fps=24):
+            good = 60 if Path(path).name == "clip_02.mp4" else 192
+            return {"good_until": good, "cut": good, "frames": 192, "motion": "", "closest": good,
+                    "restart": False, "problem": "đổi mặt" if good < 192 else None, "reason": ""}
+        with mock.patch.object(_FakeSession, "generate", generate), \
+                mock.patch.object(self.w.continuation, "anchor_check", check), \
+                mock.patch.object(self.w.seam_agent, "available", return_value=True), \
+                mock.patch.object(self.w.seam_agent, "review_clip", review), \
+                mock.patch.object(self.w, "_ramps", return_value=("end", None)), \
+                mock.patch.object(self.w, "_start_ramp", return_value="start"), \
+                mock.patch.object(self.w.render, "render",
+                                  return_value={"duration": 23.9, "clips_used": 3, "pairs": 0}) as encode:
+            self.w.run_job(job)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["status"], "done", done["message"])
+        self.assertEqual(set(sent), {("in.png", "in.png")})  # khung đầu và khung kết thúc đều là ảnh gốc
+        self.assertTrue(_FakeSession.models and set(_FakeSession.models) == {"omni"})
+        for prompt in _FakeSession.prompts_sent:
+            self.assertIn("kết thúc đúng như ảnh khung kết thúc", prompt)
+        self.assertEqual(checks[0], {"start_max": self.w.LOOP_START_MAX, "earliest": self.w.LOOP_EARLIEST,
+                                     "drift_max": self.w.LOOP_DRIFT_MAX})
+        bad = next(c for c in done["clips"] if c["file"] == "clip_02.mp4")
+        self.assertFalse(bad["use"])
+        self.assertIn("đổi mặt", bad["qa"]["problem"])
+        parts = encode.call_args.args[0]
+        self.assertNotIn("clip_02.mp4", [Path(p[0]).name for p in parts])
+        self.assertEqual(len(parts), 3)  # 3 x 190 + 2 x 4 khung >= 20 s
+        self.assertEqual(encode.call_args.kwargs, {"join_frames": self.w.LOOP_JOIN_FRAMES})
+
+    def test_pool_mode_generates_from_the_image_and_assembles_segments_out_of_order(self):
+        # Ghép đoạn: mỗi lượt 2 video từ ảnh gốc, prompt dặn hay về lại tư thế gốc; agy cắt phần hỏng; ghép bằng
+        # pool.build (không theo thứ tự), rồi render + làm đều nhịp tới đủ thời lượng.
+        job = self._job(needed=2, outputs=2)
+        settings = {"mode": "pool", "outputs": 2, "model": "lite", "seam_agent": True}
+        self.vdb.update(job["id"], settings=settings, target_seconds=12)
+        job.update(settings=settings, target_seconds=12)
+        images = []
+        real_generate = _FakeSession.generate
+        def generate(session, prompt, image_path, expected, **kw):
+            images.append(Path(image_path).name)
+            return real_generate(session, prompt, image_path, expected, **kw)
+        reviews = {"clip_01.mp4": 100, "clip_02.mp4": 30}  # clip_02 hỏng từ giây 1.2 -> loại
+        def review(work_dir, path, original, log, fps=24):
+            good = reviews.get(Path(path).name, 192)
+            return {"good_until": good, "cut": good, "frames": 192, "motion": "", "closest": good,
+                    "restart": False, "problem": "méo tay" if good < 192 else None, "reason": ""}
+        built = []
+        def build(clips, target, check_cancel):
+            built.append(([(Path(p).name, lo, hi) for p, lo, hi in clips], target))
+            return [(clips[-1][0], 192, None, None, None, 0, 0), (clips[0][0], 100, None, None, None, 6, 0)], \
+                {"segments": [{}, {}], "worst_jump": 3.0, "reused_seconds": 0.0, "duplicates": []}
+        with mock.patch.object(_FakeSession, "generate", generate), \
+                mock.patch.object(self.w.seam_agent, "available", return_value=True), \
+                mock.patch.object(self.w.seam_agent, "review_clip", review), \
+                mock.patch.object(self.w, "_frame_total", return_value=192), \
+                mock.patch.object(self.w.pool, "build", build), \
+                mock.patch.object(self.w.render, "render",
+                                  return_value={"duration": 12.0, "clips_used": 2, "pairs": 0,
+                                                "seams_at": [192]}) as encode, \
+                mock.patch.object(self.w.render, "even_pace", return_value={"frames": 288, "duration": 12.0}) as pace:
+            self.w.run_job(job)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["status"], "done", done["message"])
+        self.assertEqual(set(images), {"in.png"})  # mọi lượt từ ảnh gốc
+        for sent in _FakeSession.prompts_sent:
+            self.assertIn("lặp lại vài lần trong đoạn", sent)
+            self.assertTrue(sent.endswith("PROMPT"))
+        files, target = built[-1]
+        self.assertNotIn("clip_02.mp4", [f for f, _, _ in files])
+        self.assertIn(("clip_01.mp4", 0, 100), files)  # chỉ phần agy cho là dùng được
+        self.assertEqual(target, 288)
+        self.assertEqual([Path(p[0]).name for p in encode.call_args.args[0]][1], "clip_01.mp4")  # không theo thứ tự
+        self.assertTrue(encode.call_args.kwargs.get("intermediate"))
+        self.assertEqual(pace.call_args.kwargs["seams"], [192])
+        self.assertEqual(pace.call_args.kwargs["min_frames"], 288)
+        bad = next(c for c in done["clips"] if c["file"] == "clip_02.mp4")
+        self.assertFalse(bad["use"])
 
     def test_flow_ui_is_switched_after_repeated_failures_and_the_job_continues(self):
         from veo_source import flow
@@ -545,15 +684,52 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(done["status"], "done", done["message"])
         self.assertEqual(uis, ["agent"])
 
-    def test_chain_final_clip_ends_on_the_first_frame_of_clip_one(self):
-        # 10 s: clip 1 (7,5 s) từ ảnh gốc, clip 2 (clip cuối) từ ảnh nối đã xử lý; clip lỗi được tạo bù.
+    def test_open_mouth_join_image_returns_with_omni_even_without_a_cycle(self):
+        # Ảnh nối vẫn há miệng sau khi sửa (job 31: mặt dài dần qua các chỗ nối): nối tiếp suốt video cũng quay về
+        # ảnh gốc bằng Omni như khi có chu kỳ (trước 21/12: nhảy về ảnh gốc rồi nội suy, mặt bị "nắn" — job 38).
         job = self._job(needed=2)
-        settings = {"mode": "continuation", "outputs": 2, "interpolate": True}
+        settings = {"mode": "continuation", "outputs": 1, "model": "lite"}
         self.vdb.update(job["id"], settings=settings)
         job["settings"] = settings
         refs = []
-        def inspect(path, ref, check_cancel, original=None):
+        def inspect(path, ref, check_cancel, original=None, repaint=False, advisor=None, **kw):
             refs.append(Path(ref).name)
+            self.w.continuation.anchor(path).touch()
+            return {"ok": True, "keep_frames": 180, "next_prompt": "Motion " + path.name}
+        def prepare(path, reference):
+            out = self.w.continuation.next_image(path)
+            out.touch()
+            return out
+        with mock.patch.object(self.w.continuation, "analyze", inspect), \
+                mock.patch.object(self.w.continuation, "prepare_next", prepare), \
+                mock.patch.object(self.w.continuation, "return_cut", return_value=(178, 0.05)), \
+                mock.patch.object(self.w.continuation, "start_face_problem",
+                                  return_value="miệng đang há 0.15 (ảnh gốc 0.03)") as face, \
+                mock.patch.object(self.w, "_ramps", return_value=(None, None)), mock.patch.object(
+                self.w.render, "render", return_value={"duration": 15, "clips_used": 2, "pairs": 0}) as encode:
+            self.w.run_job(job)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["status"], "done", done["message"])
+        self.assertEqual(refs, ["in.png", "clip_01.next.png"])
+        self.assertEqual(Path(face.call_args.args[0]).name, "clip_01.next.png")
+        self.assertEqual(_FakeSession.models, ["lite", "omni"])
+        self.assertEqual([p and Path(p).name for p in _FakeSession.end_frames], [None, "in.png"])
+        self.assertIn(self.w.continuation.RETURN_LINE, _FakeSession.prompts_sent[1])
+        self.assertIn("returns", done["clips"][1])
+        self.assertNotIn("restart", done["clips"][1])
+        self.assertEqual(encode.call_args.args[0][1][1], 178)
+
+    def test_chain_without_a_cycle_never_sends_an_end_frame(self):
+        # 10 s: clip 1 từ ảnh gốc, clip 2 từ ảnh nối đã xử lý; clip lỗi được tạo bù. Video không lặp lại: không
+        # khung "Kết thúc", không đổi model, không nội suy về khung đầu.
+        job = self._job(needed=2)
+        settings = {"mode": "continuation", "outputs": 2, "interpolate": True, "model": "lite"}
+        self.vdb.update(job["id"], settings=settings)
+        job["settings"] = settings
+        refs = []
+        def inspect(path, ref, check_cancel, original=None, repaint=False, advisor=None, **kw):
+            refs.append(Path(ref).name)
+            self.assertFalse(repaint)
             self.assertEqual(Path(original).name, "in.png")
             self.w.continuation.anchor(path).touch()
             return {"ok": path.name != "clip_02.mp4", "keep_frames": 180, "next_prompt": "Motion " + path.name}
@@ -561,33 +737,349 @@ class WorkerTests(unittest.TestCase):
             out = self.w.continuation.next_image(path)
             out.touch()
             return out
-        def first(path):
-            out = Path(path).with_suffix(".first.png")
-            out.touch()
-            return out
         with mock.patch.object(self.w.continuation, "analyze", inspect), \
                 mock.patch.object(self.w.continuation, "prepare_next", prepare), \
-                mock.patch.object(self.w.continuation, "first_frame", first), \
-                mock.patch.object(self.w.continuation, "loop_cut", return_value=(170, 0.2)) as cut, \
+                mock.patch.object(self.w.continuation, "return_cut") as cut, \
                 mock.patch.object(self.w, "_ramps", return_value=(None, None)), mock.patch.object(
                 self.w.render, "render", return_value={"duration": 15, "clips_used": 2, "pairs": 0}) as encode:
             self.w.run_job(job)
         done = self.vdb.get_job(job["id"])
         self.assertEqual(done["status"], "done", done["message"])
         self.assertEqual(refs, ["in.png", "clip_01.next.png", "clip_01.next.png"])
-        # Clip cuối: khung "Kết thúc" = khung đầu clip 1 (không phải ảnh gốc in.png).
-        self.assertEqual(_FakeSession.end_frames[0], None)
-        self.assertEqual([Path(p).name for p in _FakeSession.end_frames[1:]], ["clip_01.first.png"] * 2)
-        self.assertEqual(Path(cut.call_args.args[1]).name, "clip_01.first.png")
-        self.assertEqual(_FakeSession.prompts_sent[0], "PROMPT")
-        for sent in _FakeSession.prompts_sent[1:]:
-            self.assertIn(self.w.continuation.FINAL_LINE, sent)
+        self.assertEqual(_FakeSession.end_frames, [None] * 3)
+        self.assertEqual(_FakeSession.models, ["lite"] * 3)
+        cut.assert_not_called()
+        self.assertEqual(_FakeSession.prompts_sent[0], self.w.continuation.PACE_LINE + "\n"
+                         + self.w.continuation.FACE_LINE + "\n\nPROMPT")
+        self.assertIn("Motion clip_01.mp4", _FakeSession.prompts_sent[1])
+        self.assertIn(self.w.continuation.PACE_LINE, _FakeSession.prompts_sent[1])
         parts = encode.call_args.args[0]
         self.assertEqual([p[0].name for p in parts], ["clip_01.mp4", "clip_03.mp4"])
-        self.assertEqual(parts[-1][1], 170)  # clip cuối cắt ở khung giống ảnh gốc nhất
-        self.assertEqual(encode.call_args.kwargs["seam_frames"], self.w.SEAM_FRAMES)
+        self.assertEqual(parts[-1][1], 180)
+        self.assertEqual(encode.call_args.kwargs, {"intermediate": True})
         self.assertTrue(all(c["prepared"] for c in done["clips"]))
+        self.assertFalse(any("returns" in c or "restart" in c for c in done["clips"]))
         self.assertFalse(self.assembled)
+
+    def _run_cycle(self, clip_seconds, bad_return=(), bad_face=(), reset_every=3, faces=None, reviews=None,
+                   lite_only=False, face_points=None, agent_cuts=False):
+        """Job nối tiếp 10 s, cứ 3 clip quay về ảnh gốc; mỗi clip giữ 72 khung (clip quay về: 70). bad_face: ảnh nối
+        há miệng / mặt dài. faces: {clip: (giống mặt gốc cả clip, ở ảnh nối)}."""
+        job = self._job(needed=4)
+        settings = {"mode": "continuation", "outputs": 1, "model": "lite", "final_model": "omni",
+                    "reset_every": reset_every}
+        if lite_only:
+            settings = {"mode": "continuation", "outputs": 1, "model": "lite", "lite_only": True,
+                        "reset_every": reset_every}
+        if agent_cuts:
+            settings["agent_cuts"] = True
+        self.vdb.update(job["id"], settings=settings)
+        job["settings"] = settings
+        refs, cuts, self.repaints, self.advisors, self.limits = [], [], [], [], {}
+        self.loop_cuts = []
+        def loop_cut(path, original, keep, fps=24, move=None, early=None):
+            self.loop_cuts.append((Path(path).name, keep))
+            return keep - 10, 0.12
+        repaints = self.repaints
+        def inspect(path, ref, check_cancel, original=None, repaint=False, advisor=None, **kw):
+            refs.append(Path(ref).name)
+            repaints.append(repaint)
+            self.advisors.append(advisor)
+            self.limits[path.name] = (kw.get("until"), kw.get("motion"))
+            self.w.continuation.anchor(path).touch()
+            median, face = (faces or {}).get(path.name, (None, None))
+            return {"ok": True, "problem": None, "keep_frames": 72, "next_prompt": "Motion " + path.name,
+                    "face_median": median, "face": face}
+        def return_cut(path, target, check_cancel):
+            cuts.append((path.name, Path(target).name))
+            return 70, (0.5 if path.name in bad_return else 0.1)
+        def prepare(path, reference):
+            out = self.w.continuation.next_image(path)
+            out.touch()
+            return out
+        face = lambda image, original: "mặt dài 1.339 (ảnh gốc 1.280)" if Path(image).name in bad_face else None
+        with mock.patch.object(self.w.continuation, "analyze", inspect), \
+                mock.patch.object(self.w.continuation, "return_cut", return_cut), \
+                mock.patch.object(self.w.continuation, "prepare_next", prepare), \
+                mock.patch.object(self.w.continuation, "start_face_problem", face), \
+                mock.patch.object(self.w, "CHAIN_CLIP_SECONDS", clip_seconds), \
+                mock.patch.object(self.w.seam_agent, "review_clip",
+                                  lambda work, path, original, log=None: (reviews or {}).get(Path(path).name)), \
+                mock.patch.object(self.w.continuation, "loop_cut", loop_cut), \
+                mock.patch.object(self.w.continuation, "restore_anchor",
+                                  lambda path, keep: self.w.continuation.anchor(path).touch()), \
+                mock.patch.object(self.w.continuation, "face_points",
+                                  lambda path, original, keep, check, every=6: (face_points or {}).get(
+                                      Path(path).name, [])), \
+                mock.patch.object(self.w, "_ramps", return_value=(None, None)), mock.patch.object(
+                self.w.render, "render", return_value={"duration": 12, "clips_used": 4, "pairs": 0}) as encode:
+            self.w.run_job(job)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["status"], "done", done["message"])
+        return done, refs, cuts, encode.call_args.args[0]
+
+    def test_chain_returns_to_the_original_every_third_clip_and_restarts_from_it(self):
+        # Clip 1, 2 nối tiếp (Lite), clip 3 dùng Omni kết thúc bằng ảnh gốc (clip không về gần ảnh gốc bị loại và
+        # tạo lại), clip sau bắt đầu lại từ ảnh gốc bằng Lite.
+        done, refs, cuts, parts = self._run_cycle(3.0, bad_return={"clip_03.mp4"})
+        self.assertEqual(_FakeSession.models, ["lite", "lite", "omni", "omni", "lite"])
+        self.assertEqual([p and Path(p).name for p in _FakeSession.end_frames],
+                         [None, None, "in.png", "in.png", None])
+        self.assertEqual(refs, ["in.png", "clip_01.next.png", "clip_02.next.png", "clip_02.next.png", "in.png"])
+        self.assertEqual(cuts, [("clip_03.mp4", "in.png"), ("clip_04.mp4", "in.png")])
+        self.assertEqual(self.repaints, [False, False, True, True, False])  # khung đầu Omni đo theo bố cục
+        sent = _FakeSession.prompts_sent
+        for prompt in sent[2:4]:
+            self.assertIn(self.w.continuation.RETURN_LINE, prompt)
+        self.assertIn(self.w.continuation.restart_hint(1), sent[4])
+        self.assertNotIn(self.w.continuation.RETURN_LINE, sent[4])
+        for i in (0, 1, 4):  # clip thường (cả clip đầu): giữ nhịp đều, không khựng đầu/cuối
+            self.assertIn(self.w.continuation.PACE_LINE, sent[i])
+        for prompt in sent:
+            self.assertNotIn("giảm tốc", prompt)
+        self.assertNotIn("Motion clip_04", sent[4])  # chu kỳ mới không kế thừa chuyển động clip trước
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertFalse(clips["clip_03.mp4"]["use"])
+        self.assertIn("Không quay về gần ảnh gốc", clips["clip_03.mp4"]["qa"]["problem"])
+        self.assertEqual(clips["clip_04.mp4"]["qa"]["keep_frames"], 70)
+        self.assertTrue(clips["clip_05.mp4"]["restart"])
+        self.assertEqual([p[0].name for p in parts], ["clip_01.mp4", "clip_02.mp4", "clip_04.mp4", "clip_05.mp4"])
+        self.assertEqual([p[5] for p in parts], [0, 0, 0, self.w.JOIN_FRAMES])  # nội suy chỗ bắt đầu lại
+        self.assertEqual(parts[-1][1], 72)  # clip cuối giữ nguyên điểm cắt, không quay về khung đầu
+
+    def test_bad_face_join_returns_with_omni_instead_of_jumping_to_the_original(self):
+        # Job 38: ảnh nối mặt dài -> nhảy về ảnh gốc rồi nội suy, mặt bị "nắn" ở chỗ nối. Có chu kỳ quay về: clip đó
+        # quay về ảnh gốc luôn bằng Omni (mặt về đúng trong clip), chu kỳ mới đếm từ đó.
+        done, refs, cuts, parts = self._run_cycle(3.0, bad_face={"clip_01.next.png"})
+        self.assertEqual(_FakeSession.models[:3], ["lite", "omni", "lite"])
+        self.assertEqual([p and Path(p).name for p in _FakeSession.end_frames[:3]], [None, "in.png", None])
+        self.assertEqual(refs[:3], ["in.png", "clip_01.next.png", "in.png"])  # clip 3: chu kỳ mới từ ảnh gốc
+        self.assertEqual(cuts[0], ("clip_02.mp4", "in.png"))
+        self.assertIn(self.w.continuation.RETURN_LINE, _FakeSession.prompts_sent[1])
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertEqual(clips["clip_02.mp4"]["returns"], str(self.w.Path(done["image_path"])))
+        self.assertTrue(clips["clip_03.mp4"]["restart"])
+        self.assertNotIn("restart", clips["clip_02.mp4"])  # chỗ nối vào clip Omni: nối thẳng, không nhảy về ảnh gốc
+
+    def test_continuous_chain_returns_with_omni_when_the_face_drifts(self):
+        # Nối tiếp suốt video (tắt chu kỳ): mặt ở ảnh nối clip 2 chỉ còn 0,35 so với 0,6 của clip đầu -> clip 3
+        # quay về ảnh gốc bằng Omni, clip 4 nối tiếp lại từ ảnh gốc.
+        faces = {"clip_01.mp4": (0.6, 0.58), "clip_02.mp4": (0.45, 0.35), "clip_03.mp4": (0.5, 0.6)}
+        with mock.patch.object(self.w.seam_agent, "available", return_value=False):
+            done, refs, cuts, parts = self._run_cycle(3.0, reset_every=0, faces=faces)
+        self.assertEqual(_FakeSession.models[:4], ["lite", "lite", "omni", "lite"])
+        self.assertEqual([p and Path(p).name for p in _FakeSession.end_frames[:4]], [None, None, "in.png", None])
+        self.assertEqual(refs[:4], ["in.png", "clip_01.next.png", "clip_02.next.png", "in.png"])
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertIn("returns", clips["clip_03.mp4"])
+        self.assertTrue(clips["clip_04.mp4"]["restart"])
+        ok = lambda median, face: {"qa": {"ok": True, "face_median": median, "face": face}}
+        self.assertIsNone(self.w._face_drifted([ok(0.6, 0.58), ok(0.5, 0.52)]))  # sàn 0,36 + 0,15
+        self.assertIn("0.45", self.w._face_drifted([ok(0.6, 0.58), ok(0.5, 0.45)]))
+
+    def test_chained_clip_whose_face_drifts_below_the_floor_is_replaced_by_an_omni_return(self):
+        # Job 42 clip 2 (Lite nối tiếp): giống mặt gốc 0,26 với clip đầu 0,6 -> loại; lượt bù quay về ảnh gốc bằng
+        # Omni từ cùng ảnh nối (tạo lại Lite từ ảnh nối đó thì mặt lại trôi).
+        faces = {"clip_01.mp4": (0.6, 0.58), "clip_02.mp4": (0.26, 0.27), "clip_03.mp4": (0.55, 0.6),
+                 "clip_04.mp4": (0.55, 0.6)}
+        with mock.patch.object(self.w.seam_agent, "available", return_value=False):
+            done, refs, cuts, parts = self._run_cycle(3.0, reset_every=0, faces=faces)
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertFalse(clips["clip_02.mp4"]["use"])
+        self.assertTrue(clips["clip_02.mp4"]["qa"]["face_low"])
+        self.assertIn("dưới sàn 0.36", clips["clip_02.mp4"]["qa"]["problem"])
+        self.assertEqual(_FakeSession.models[:4], ["lite", "lite", "omni", "lite"])
+        self.assertEqual(refs[:4], ["in.png", "clip_01.next.png", "clip_01.next.png", "in.png"])
+        self.assertIn("returns", clips["clip_03.mp4"])
+        self.assertTrue(clips["clip_04.mp4"]["restart"])
+
+    def test_anchor_agent_is_asked_only_when_the_next_clip_needs_the_frame(self):
+        with mock.patch.object(self.w.seam_agent, "available", return_value=True):
+            self._run_cycle(3.0, bad_return={"clip_03.mp4"})
+        # clip 3, 4: quay về ảnh gốc (clip sau bắt đầu từ ảnh gốc); clip 5: clip cuối video
+        self.assertEqual([a is not None for a in self.advisors], [True, True, False, False, False])
+
+    def test_agent_review_limits_the_cut_and_rejects_a_clip_that_breaks_early(self):
+        # Agent duyệt cả clip: clip 1 đúng tới khung 150, nên cắt ở 120 -> máy chỉ xét tới khung 123, prompt clip sau
+        # dùng lời tả của agent, không hỏi thêm ảnh nối. Clip 2 hỏng từ giây 2 (< 4 s) -> loại, tạo lại.
+        review = lambda good, cut, problem="": {"good_until": good, "cut": cut, "frames": 192, "problem": problem,
+                                                "motion": "Tay ở bên phải khung hình đang hạ xuống.", "reason": "r"}
+        reviews = {"clip_01.mp4": review(150, 120), "clip_02.mp4": review(49, 40, "ngón tay méo ở giây 2,3")}
+        with mock.patch.object(self.w.seam_agent, "available", return_value=True):
+            done, refs, cuts, parts = self._run_cycle(3.0, reviews=reviews)
+        self.assertEqual(self.limits["clip_01.mp4"], (123, "Tay ở bên phải khung hình đang hạ xuống."))
+        self.assertIsNone(self.advisors[0])
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertEqual(clips["clip_01.mp4"]["qa"]["review"]["cut"], 4.96)
+        self.assertFalse(clips["clip_02.mp4"]["use"])
+        self.assertIn("Agent thấy clip hỏng từ giây 2.0: ngón tay méo", clips["clip_02.mp4"]["qa"]["problem"])
+        self.assertEqual(self.limits["clip_02.mp4"], (None, None))
+        self.assertEqual(refs[:3], ["in.png", "clip_01.next.png", "clip_01.next.png"])  # tạo lại từ ảnh nối cũ
+
+    def test_lite_only_restarts_from_the_original_instead_of_an_omni_return(self):
+        # Toàn bộ Lite: hết chu kỳ 3 clip thì không tạo clip Omni quay về; clip 2 cắt ở khung gần ảnh gốc nhất và clip
+        # 3 bắt đầu lại từ ảnh gốc bằng Lite, nối bằng nội suy.
+        done, refs, cuts, parts = self._run_cycle(3.0, lite_only=True)
+        self.assertEqual(set(_FakeSession.models), {"lite"})
+        self.assertEqual(set(_FakeSession.end_frames), {None})
+        self.assertEqual(refs[:3], ["in.png", "clip_01.next.png", "in.png"])
+        self.assertEqual(self.loop_cuts[0], ("clip_02.mp4", 72))
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertTrue(clips["clip_02.mp4"]["restart_cut"])
+        self.assertEqual(clips["clip_02.mp4"]["qa"]["keep_frames"], 62)
+        self.assertTrue(clips["clip_03.mp4"]["restart"])
+        self.assertEqual(cuts, [])
+        for prompt in _FakeSession.prompts_sent:
+            self.assertNotIn(self.w.continuation.RETURN_LINE, prompt)
+        self.assertEqual(parts[2][5], self.w.JOIN_FRAMES)
+
+    def test_lite_only_cuts_a_clip_before_its_face_drifts_and_drops_one_that_drifts_early(self):
+        # Clip đầu giống mặt gốc 0,6 -> sàn 0,48. Clip 2 tụt dưới sàn từ khung 120 (5 s): chỉ dùng tới đó. Clip 3 tụt
+        # từ khung 30: loại (mặt trôi), clip bù bắt đầu lại từ ảnh gốc.
+        faces = {"clip_01.mp4": (0.6, 0.6), "clip_02.mp4": (0.55, 0.55), "clip_03.mp4": (0.4, 0.4),
+                 "clip_04.mp4": (0.6, 0.6), "clip_05.mp4": (0.6, 0.6)}
+        points = {"clip_02.mp4": [(f, 0.6 if f < 120 else 0.4) for f in range(0, 192, 6)],
+                  "clip_03.mp4": [(f, 0.6 if f < 30 else 0.3) for f in range(0, 192, 6)]}
+        with mock.patch.object(self.w.seam_agent, "available", return_value=False):
+            done, refs, cuts, parts = self._run_cycle(3.0, reset_every=0, faces=faces, lite_only=True,
+                                                      face_points=points)
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertEqual(self.limits["clip_02.mp4"][0], 120)
+        self.assertEqual(clips["clip_02.mp4"]["qa"]["face_cut"], {"at": 5.0, "floor": 0.48})
+        self.assertFalse(clips["clip_03.mp4"]["use"])
+        self.assertTrue(clips["clip_03.mp4"]["qa"]["face_low"])
+        self.assertIn("Mặt trôi khỏi mặt gốc từ giây 1.2", clips["clip_03.mp4"]["qa"]["problem"])
+        self.assertEqual(refs[3], "in.png")  # clip bù bắt đầu lại từ ảnh gốc, Lite
+        self.assertEqual(set(_FakeSession.models), {"lite"})
+        self.assertTrue(clips["clip_04.mp4"]["restart"])
+
+    def test_agent_decides_every_cut_and_when_to_restart(self):
+        # Thử nghiệm agent_cuts: không phân tích trên máy (analyze không được gọi), chỗ cắt/động tác/loại clip/bắt đầu
+        # lại từ ảnh gốc theo agent; khi ghép không chấm chỗ nối, không cắt đoạn khựng.
+        def review(good, cut, closest, restart=False, problem=""):
+            return {"good_until": good, "cut": cut, "closest": closest, "restart": restart, "frames": 192,
+                    "motion": "Tay ở bên phải khung hình đang hạ xuống.", "problem": problem, "reason": "r"}
+        reviews = {"clip_01.mp4": review(150, 100, 96), "clip_02.mp4": review(160, 100, 97, restart=True),
+                   "clip_03.mp4": review(50, 40, 30, problem="ngón tay méo"),
+                   "clip_04.mp4": review(192, 150, 140), "clip_05.mp4": review(192, 150, 140),
+                   "clip_06.mp4": review(192, 150, 140)}
+        with mock.patch.object(self.w.seam_agent, "available", return_value=True), \
+                mock.patch.object(self.w.render, "tune_seams", side_effect=AssertionError("không chấm chỗ nối")):
+            done, refs, cuts, parts = self._run_cycle(3.0, reset_every=0, lite_only=True, agent_cuts=True,
+                                                      reviews=reviews)
+        self.assertEqual(refs, [])  # analyze (MediaPipe, điểm mặt) không chạy
+        clips = {c["file"]: c for c in done["clips"]}
+        self.assertEqual(clips["clip_01.mp4"]["qa"]["keep_frames"], 100)
+        self.assertIn("Tay ở bên phải khung hình đang hạ xuống.", _FakeSession.prompts_sent[1])
+        # clip 2: agent bảo bắt đầu lại -> cắt ở khung giống ảnh gốc nhất (97); clip 3 (loại) và clip bù từ ảnh gốc
+        self.assertEqual(clips["clip_02.mp4"]["qa"]["keep_frames"], 97)
+        self.assertTrue(clips["clip_02.mp4"]["restart_cut"])
+        self.assertEqual(_FakeSession.starts[:4], ["in.png", "clip_01.next.png", "in.png", "in.png"])
+        self.assertTrue(clips["clip_04.mp4"]["restart"])
+        self.assertFalse(clips["clip_03.mp4"]["use"])
+        self.assertIn("Agent: clip hỏng từ giây 2.0: ngón tay méo", clips["clip_03.mp4"]["qa"]["problem"])
+        self.assertEqual(set(_FakeSession.models), {"lite"})
+        self.assertEqual(self.loop_cuts, [])
+
+    def test_last_clip_of_the_video_does_not_return_to_the_original(self):
+        # Clip 3 được dự tính là clip cuối video: không có clip sau nên không cần Omni quay về ảnh gốc.
+        done, refs, cuts, parts = self._run_cycle(5.0)
+        self.assertEqual(_FakeSession.models[:3], ["lite"] * 3)
+        self.assertEqual(_FakeSession.end_frames[:3], [None] * 3)
+        self.assertEqual(cuts, [])
+
+    def test_repainted_omni_start_is_joined_smoothly(self):
+        omni = {"model": "Omni 1.2 Flash", "qa": {"keep_frames": 192, "start": 4.3}}
+        lite = {"model": "Veo 3.1 - Lite", "qa": {"keep_frames": 192, "start": 4.3}}
+        clean = {"model": "Omni 1.2 Flash", "qa": {"keep_frames": 192, "start": 1.5}}
+        self.assertEqual([self.w._join_for(c) for c in (omni, lite, clean)], [self.w.REPAINT_JOIN_FRAMES, 0, 0])
+        clips = [{"qa": {"keep_frames": 192}}, omni]
+        self.assertEqual(self.w._covered(clips, {"mode": "continuation"}),
+                         (2 * 192 + self.w.REPAINT_JOIN_FRAMES) / 24)
+
+    def test_chain_counts_restart_joins(self):
+        clips = [{"qa": {"keep_frames": 192}}, {"qa": {"keep_frames": 192}}, {"qa": {"keep_frames": 192},
+                                                                             "restart": True}]
+        self.assertEqual(self.w._covered(clips, {"mode": "continuation"}),
+                         (3 * 192 - 1 + self.w.JOIN_FRAMES) / 24)
+
+    def _fake_drive(self, enabled=True, fail=False):
+        drive = mock.MagicMock()
+        drive.drive_enabled.return_value = enabled
+        if fail:
+            drive.upload_file.side_effect = RuntimeError("mạng lỗi")
+        else:
+            drive.upload_file.return_value = {"webViewLink": "https://drive/x"}
+        return mock.patch.object(self.w, "gdrive", drive), drive
+
+    def test_finished_source_is_queued_and_pushed_to_drive_like_renders(self):
+        from datetime import datetime
+        patch, drive = self._fake_drive()
+        with patch:
+            job = self._job()
+            self.w.run_job(job)
+            queued = self.vdb.next_drive_upload()
+            self.assertEqual(queued["id"], job["id"])
+            self.assertEqual(queued["drive_folder"], datetime.now().strftime("%d-%m-%Y"))  # thư mục ngày, như render
+            self.w._upload_one(queued, lambda: True)
+        drive.upload_file.assert_called_once()
+        self.assertEqual(drive.upload_file.call_args.kwargs["name"], f"j_veo{job['id']}.mp4")
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual(done["drive_link"], "https://drive/x")
+        self.assertFalse(done["drive_pending"])
+        self.assertIsNone(self.vdb.next_drive_upload())
+
+    def test_failed_drive_upload_is_retried_later(self):
+        patch, drive = self._fake_drive(fail=True)
+        with patch, mock.patch.object(self.w, "_sleep_while", return_value=True):
+            job = self._job()
+            self.w.run_job(job)
+            self.w._upload_one(self.vdb.next_drive_upload(), lambda: True)
+        self.assertEqual(drive.upload_file.call_count, 1 + len(self.w.DRIVE_RETRY_DELAYS))
+        done = self.vdb.get_job(job["id"])
+        self.assertTrue(done["drive_pending"])
+        self.assertIn("mạng lỗi", done["drive_error"])
+        self.assertIsNotNone(done["drive_next_at"])
+        self.assertIsNone(self.vdb.next_drive_upload())  # chưa tới giờ thử lại (5 tiếng)
+
+    def test_akali_job_source_goes_to_its_result_folder(self):
+        patch, drive = self._fake_drive()
+        with patch:
+            job = self._job()
+            self.vdb.update(job["id"], drive_folder="veo__job77")
+            job["drive_folder"] = "veo__job77"
+            self.w.run_job(job)
+        self.assertEqual(self.vdb.get_job(job["id"])["drive_folder"], "veo__job77")
+
+    def test_policy_failure_is_marked_not_retryable_for_akali(self):
+        _FakeSession.policy_on = set(range(1, 20))
+        job = self._job()
+        self.w.run_job(job)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual((done["status"], done["error_retryable"]), ("failed", 0))
+
+    def test_out_of_credits_is_remembered_and_another_machine_may_retry(self):
+        from veo_source import flow
+        def broke(*a, **k):
+            raise flow.OutOfCredits()
+        with mock.patch.object(_FakeSession, "generate", broke), \
+                mock.patch.object(self.w.flow, "remember_credits") as remember:
+            job = self._job()
+            self.w.run_job(job)
+        remember.assert_called_with(True)
+        done = self.vdb.get_job(job["id"])
+        self.assertEqual((done["status"], done["error_retryable"]), ("failed", 1))
+
+    def test_source_is_not_queued_when_drive_is_off(self):
+        patch, drive = self._fake_drive(enabled=False)
+        with patch:
+            job = self._job()
+            self.w.run_job(job)
+        self.assertFalse(self.vdb.get_job(job["id"])["drive_pending"])
+        self.assertIsNone(self.vdb.next_drive_upload())
+
+    def test_drive_file_name_is_ascii(self):
+        self.assertEqual(self.w._drive_name({"name": "Người mẫu áo đỏ!", "id": 5}), "Nguoi_mau_ao_do_veo5.mp4")
 
     def test_chain_counts_distinct_frames(self):
         clips = [{"qa": {"keep_frames": 192}} for _ in range(3)]
@@ -785,8 +1277,9 @@ class ApiTests(unittest.TestCase):
         r = self._create()
         self.assertEqual(r.status_code, 201, r.text)
         job = r.json()
-        self.assertEqual(job["clips_needed"], 7)  # đủ 90 s (không lặp source), quay đầu tự chọn (~6,5 s mỗi clip)
-        self.assertIn("Anh nhìn thẳng", job["prompt"])
+        self.assertEqual(job["clips_needed"], 12)  # nối tiếp (cách duy nhất): đủ 90 s, clip 191 khung
+        self.assertEqual(job["settings"]["mode"], "continuation")
+        self.assertIn("Anh đang giới thiệu sản phẩm", job["prompt"])  # mẫu mặc định: bán hàng (Omni)
         self.assertEqual(job["status"], "pending")
         img = self.c.get(job["image_url"])
         self.assertEqual(img.status_code, 200)
@@ -797,26 +1290,60 @@ class ApiTests(unittest.TestCase):
         job = self._create(mode="continuation", outputs="4", interpolate="true", clean_logo="true").json()
         self.assertEqual(job["clips_needed"], 12)  # đủ 90 s (không lặp source), clip 191 khung
         self.assertEqual(job["settings"]["outputs"], 1)
-        self.assertTrue(job["settings"]["interpolate"])
+        self.assertFalse(job["settings"]["interpolate"])  # đã bỏ nội suy 30 FPS: luôn 24 FPS
         self.assertTrue(job["settings"]["clean_logo"])
-        self.assertEqual(self._create(mode="unknown").status_code, 422)
+        for mode in ("unknown", "original", "reverse", "hybrid"):  # job mới chỉ còn nối tiếp
+            self.assertEqual(self._create(mode=mode).status_code, 422, mode)
 
-    def test_original_mode_plans_clips_for_the_whole_length(self):
-        job = self._create(mode="original", outputs="2", target_seconds="180").json()
-        self.assertEqual(job["settings"]["mode"], "original")
-        self.assertEqual(job["settings"]["outputs"], 2)
-        self.assertEqual(job["clips_needed"], 24)  # 180 s / 7,5 s mỗi clip, không lặp source
+    def test_loop_settings(self):
+        job = self._create(mode="loop", outputs="2", model="lite").json()
+        self.assertEqual(job["settings"]["mode"], "loop")
+        self.assertEqual(job["settings"]["model"], "omni")  # Lite bỏ qua khung "Kết thúc"
+        self.assertEqual(job["clips_needed"], 12)  # 90 s / 7,9 s
 
-    def test_hybrid_settings_and_postprocessing_on_reassemble(self):
-        job = self._create(mode="hybrid", turn_min_seconds="0").json()
-        self.assertEqual(job["settings"]["turn_min_seconds"], 4)
-        self.assertEqual(job["settings"]["keep_seconds"], 8)
+    def test_pool_settings(self):
+        job = self._create(mode="pool", outputs="2").json()
+        self.assertEqual(job["settings"]["mode"], "pool")
+        self.assertEqual(job["settings"]["outputs"], 2)  # mỗi lượt 2 video: nhiều chất liệu để ghép
+        self.assertEqual(job["clips_needed"], 15)  # 90 s / 6 s dùng được mỗi clip
+
+    def test_finished_source_can_be_queued_for_drive_again(self):
+        job = self._create().json()
+        self.assertEqual(self.c.post(f"/api/veo/jobs/{job['id']}/drive").status_code, 409)  # chưa có source
+        out = self.tmp / "source.mp4"
+        out.write_bytes(b"x")
+        self.vdb.update(job["id"], status="done", output_path=str(out), drive_error="hỏng", drive_pending=0)
+        with mock.patch("google_drive_upload.drive_enabled", return_value=True):
+            r = self.c.post(f"/api/veo/jobs/{job['id']}/drive")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["drive_pending"])
+        self.assertIsNone(r.json()["drive_error"])
+        with mock.patch("google_drive_upload.drive_enabled", return_value=False):
+            self.assertEqual(self.c.post(f"/api/veo/jobs/{job['id']}/drive").status_code, 409)
+
+    def test_continuation_cycle_returns_with_omni(self):
+        job = self._create(mode="continuation", reset_every="3").json()
+        self.assertEqual(job["settings"]["reset_every"], 3)
+        self.assertEqual(job["settings"]["final_model"], "omni")  # Lite bỏ qua khung "Kết thúc"
+        plain = self._create(mode="continuation").json()["settings"]
+        self.assertNotIn("reset_every", plain)
+        self.assertEqual(plain["final_model"], "omni")  # tắt chu kỳ vẫn có thể quay về khi mặt trôi xa
+        self.assertNotIn("seam_agent", plain)
+        self.assertFalse(self._create(mode="continuation", seam_agent="false").json()["settings"]["seam_agent"])
+        self.assertEqual(self._create(mode="continuation", reset_every="1").status_code, 422)
+        lite = self._create(mode="continuation", reset_every="3", lite_only="true").json()["settings"]
+        self.assertTrue(lite["lite_only"])  # toàn bộ Lite: không đổi sang Omni cho clip quay về
+        self.assertNotIn("final_model", lite)
+
+    def test_old_hybrid_job_can_still_be_reassembled_with_postprocessing(self):
+        job = self.vdb.create_job("cũ", str(self.tmp / "a.png"), {}, "p", None, 60,
+                                  {"mode": "hybrid", "turn_min_seconds": 4.0, "keep_seconds": 8.0}, 4)
         self.vdb.update(job["id"], status="done", clips=[{"file":"x.mp4", "use":True}])
         response = self.c.post(f"/api/veo/jobs/{job['id']}/assemble",
                                json={"use":["x.mp4"], "interpolate":True, "clean_logo":True})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertTrue(response.json()["settings"]["clean_logo"])
-        self.assertTrue(response.json()["settings"]["interpolate"])
+        self.assertFalse(response.json()["settings"]["interpolate"])  # ghép lại cũng ra 24 FPS
 
     def test_edited_prompt_is_kept_verbatim(self):
         job = self._create(prompt="Prompt tự viết").json()
@@ -841,9 +1368,10 @@ class ApiTests(unittest.TestCase):
         pid = r.json()["id"]
         prev = self.c.post("/api/veo/prompt/preview", json={"template_id": pid, "options": {}}).json()
         self.assertEqual(prev["prompt"], "Cô ngồi.")
-        self.assertEqual(len(self.c.get("/api/veo/prompts").json()["prompts"]), 2)
+        self.assertEqual(len(self.c.get("/api/veo/prompts").json()["prompts"]), 3)  # 2 mẫu có sẵn + mẫu mới
         self.assertEqual(self.c.delete(f"/api/veo/prompts/{pid}").status_code, 200)
-        only = self.c.get("/api/veo/prompts").json()["prompts"][0]["id"]
+        first, only = [p["id"] for p in self.c.get("/api/veo/prompts").json()["prompts"]]
+        self.assertEqual(self.c.delete(f"/api/veo/prompts/{first}").status_code, 200)
         self.assertEqual(self.c.delete(f"/api/veo/prompts/{only}").status_code, 409)
 
     def test_files_cannot_escape_the_job_folder(self):
@@ -932,7 +1460,8 @@ class FlowHelpersTests(unittest.TestCase):
         settings = {"model": "lite", "final_model": "omni"}
         self.assertEqual(w._model_for(settings, final=False), "lite")
         self.assertEqual(w._model_for(settings, final=True), "omni")
-        self.assertEqual(w._model_for({"model": "lite"}, final=True), "lite")
+        self.assertEqual(w._model_for({"model": "lite"}, final=True), "omni")  # Lite bỏ qua khung "Kết thúc"
+        self.assertEqual(w._model_for({"model": "fast"}, final=True), "fast")
 
     def test_visible_browser_needs_a_screen(self):
         from veo_source import flow
@@ -1029,11 +1558,13 @@ FAKE_FLOW = """<!doctype html><html><head><meta charset="utf-8"></head><body>
   </div>
   <div id="dialog" style="display:none">
     <button onclick="document.getElementById('file').click()">upload Tải nội dung nghe nhìn lên</button>
-    <input type="file" id="file" style="display:none" onchange="uploaded()">
+    <input type="file" id="file" style="display:none" onchange="uploaded(this)">
+    <div role="listbox" id="assets"></div>
+    <img id="preview" alt="">
     <button id="addbtn" style="display:none" onclick="attach()">Thêm vào câu lệnh</button>
   </div>
   <div id="composer">
-    <div id="slots" style="display:none"><button id="start" onclick="show('dialog')">Bắt đầu</button><button>Kết thúc</button></div>
+    <div id="slots" style="display:none"><button id="start" onclick="state.slot='start'; show('dialog')">Bắt đầu</button><button id="end" onclick="state.slot='end'; show('dialog')">Kết thúc</button></div>
     <div role="textbox" contenteditable="true" aria-label="Bạn muốn tạo những gì?" id="box"></div>
     <button aria-label="Điều kiện kích hoạt cài đặt" id="trigger" onclick="show('pop')">🍌 Nano Banana 3 crop_16_9 x2</button>
     <button type="submit" aria-label="Bắt đầu tạo" onclick="create()">arrow_forward</button>
@@ -1041,7 +1572,7 @@ FAKE_FLOW = """<!doctype html><html><head><meta charset="utf-8"></head><body>
 </div>
 <script>
 window.state = {kind: 'image', mode: null, aspect: '16:9', model: 'Nano Banana 3', res: null, outputs: 2,
-                prompts: [], uploads: 0};
+                prompts: [], uploads: 0, picked: null, slot: null, attached: {}};
 let round = 0, tileSeq = 0;
 function show(id) { document.getElementById(id).style.display = 'block'; }
 function openProject() { history.pushState({}, '', location.pathname + '/project/abc');
@@ -1057,12 +1588,28 @@ function set(k, v) {
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') for (const id of ['pop','models','dialog'])
   document.getElementById(id).style.display = 'none'; });
-function uploaded() { state.uploads++; document.getElementById('addbtn').style.display = 'block'; }
-function attach() {
+// Như Flow thật: đang chọn ảnh khác thì ảnh vừa tải chỉ hiện trong danh sách, KHÔNG tự được chọn.
+function uploaded(input) {
+  state.uploads++; const name = input.files[0].name, n = state.uploads;
+  const row = document.createElement('button'); row.setAttribute('role', 'option');
+  row.setAttribute('aria-selected', 'false'); row.textContent = name;
+  row.onclick = () => {
+    document.querySelectorAll('#assets [role=option]').forEach(o => o.setAttribute('aria-selected', 'false'));
+    row.setAttribute('aria-selected', 'true'); state.picked = name;
+    const p = document.getElementById('preview'); p.alt = 'Bản xem trước của ' + name; p.src = '/asb/up' + n;
+  };
+  setTimeout(() => { document.getElementById('assets').prepend(row);
+                     document.getElementById('addbtn').style.display = 'block';
+                     // chưa chọn ảnh nào (ô Bắt đầu của dự án mới): Flow tự gắn ảnh vừa tải và đóng hộp
+                     if (!state.picked) { row.click(); attach(); } }, 300);
+}
+function attach() {  // gắn ảnh ĐANG CHỌN trong hộp (không phải ảnh vừa tải nếu chưa bấm chọn nó)
   document.getElementById('dialog').style.display = 'none';
   const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  c.getContext('2d').fillText(state.picked || '', 2, 30);
   const img = new Image(); img.src = c.toDataURL(); img.alt = 'Hình ảnh thành phần';
-  const s = document.getElementById('start'); s.textContent = ''; s.appendChild(img);
+  state.attached[state.slot] = state.picked;
+  const s = document.getElementById(state.slot); s.textContent = ''; s.appendChild(img);
 }
 function tile(text, thumb) {
   const t = document.createElement('flow-video-tile');
@@ -1184,7 +1731,20 @@ class FakeFlowTests(unittest.TestCase):
             state = s.page.evaluate("state")
             self.assertEqual(state["uploads"], 1)  # ảnh đã gắn thì không tải lại
             self.assertEqual(state["prompts"][0], "Cô mỉm cười")
+            self.assertTrue(state["attached"]["start"].startswith("start-"))
         self.assertTrue(self.flow.browser_info())  # Chrome vẫn mở cho job sau
+
+    def test_end_frame_gets_the_end_image_not_the_selected_start(self):
+        # Flow giữ chọn ảnh Bắt đầu sau khi tải ảnh Kết thúc (job 17): phải bấm chọn đúng ảnh vừa tải.
+        flow = self.flow
+        with flow.FlowSession(self.tmp / "debug4", log=lambda m: None) as s:
+            s.open_project()
+            s.apply_settings(aspect="9:16", outputs=1, model="omni")
+            s.generate("Quay về ảnh gốc", self.image, expected=1, timeout=60, end_image_path=self.image)
+            state = s.page.evaluate("state")
+            self.assertTrue(state["attached"]["start"].startswith("start-"), state)
+            self.assertTrue(state["attached"]["end"].startswith("end-"), state)
+            self.assertEqual(len(set(s.attached_sources())), 2)
 
     def test_account_without_veo_fails_clearly(self):
         flow = self.flow

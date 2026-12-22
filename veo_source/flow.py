@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,10 @@ UI_TEXT = {
     "end_slot": r"^\s*(kết\s*thúc|end)\s*$",
     "upload": r"tải nội dung|tải lên|upload",
     "add_to_prompt": r"thêm vào câu lệnh|add to prompt",
+    # tạo ảnh (Nano Banana): chế độ Hình ảnh, ô tỉ lệ dạng menu, nút thêm ảnh thành phần vào câu lệnh
+    "image": r"hình ảnh$|image$",
+    "aspect_menu": r"tỷ lệ khung hình|tỉ lệ khung hình|aspect ratio",
+    "add_ingredient": r"thêm thành phần vào ô nhập câu lệnh|add ingredient",
     "prompt_box": r"bạn muốn tạo|what do you want|create",
     # giao diện Tác nhân Flow: ô chat, ô prompt của lệnh /animate, lệnh, công tắc trong Cài đặt
     "agent_box": r"mô tả mục tiêu|describe your goal",
@@ -259,7 +264,7 @@ def _launch(chrome, headless, url):
                                 start_new_session=True)
     mode = "headless" if headless else "visible"
     state = {k: v for k, v in _read_state().items()
-             if k in ("logged_in", "checked_at", "account", "ui_pref", "ui_fails")}
+             if k in ("logged_in", "checked_at", "account", "ui_pref", "ui_fails", "credits_out")}
     STATE_FILE.write_text(json.dumps({**state, "pid": proc.pid, "mode": mode, "started": time.time()}))
     for _ in range(100):
         if browser_info() is not None:
@@ -368,6 +373,23 @@ def check_login(timeout=40):
             browser.close()
     _remember_login(result)
     return result
+
+
+def remember_credits(out):
+    """Flow báo hết tín dụng (out=True) / vừa tạo được video (False). Máy hết tín dụng thì bridge akali ngừng
+    khai báo engine `veo` cho tới khi tạo lại được (người vận hành nạp tín dụng rồi chạy thử một job tay)."""
+    state = _read_state()
+    if bool(state.get("credits_out")) == bool(out):
+        return
+    state["credits_out"] = time.time() if out else None
+    try:
+        STATE_FILE.write_text(json.dumps(state))
+    except OSError:
+        pass
+
+
+def credits_out():
+    return bool(_read_state().get("credits_out"))
 
 
 def _remember_login(logged_in, account=None):
@@ -728,6 +750,47 @@ class FlowSession:
         """Ô "Bắt đầu" đã có ảnh chưa (ảnh nằm trong ô soạn prompt)."""
         return self.frames_attached() > 0
 
+    def attached_sources(self):
+        """Link các ảnh đang gắn trong ô soạn prompt, theo thứ tự (Bắt đầu, Kết thúc)."""
+        return list(self.page.evaluate(
+            f"() => {{ const c = ({_COMPOSER_JS})(); if (!c) return [];"
+            " return Array.from(c.querySelectorAll('img')).filter(i => i.naturalWidth > 40).map(i => i.src); }"))
+
+    def _attach_uploaded(self, dialog, name, label, want):
+        """Sau khi tải ảnh `name` lên: gắn đúng ảnh đó vào ô `label`, chờ đủ `want` ảnh trong ô soạn.
+
+        Hộp "Chọn một hình ảnh khung" cư xử khác nhau (Flow 19/12/2026):
+        - chưa chọn ảnh nào (ô Bắt đầu của dự án mới): Flow tự gắn ảnh vừa tải và đóng hộp;
+        - đang chọn ảnh khác (ô Kết thúc, ngay sau khi gắn ô Bắt đầu): hộp giữ nguyên ảnh đang chọn, ảnh mới chỉ
+          hiện trong danh sách. Bấm "Thêm vào câu lệnh" ngay thì ô Kết thúc nhận lại ảnh Bắt đầu (job 17: cả 3
+          clip Omni quay về ảnh nối thay vì ảnh gốc) -> phải bấm chọn dòng của ảnh này trước.
+        Nên đi theo trạng thái thật, mọi lần đọc trang đều có hạn ngắn (hộp có thể tự đóng giữa chừng)."""
+        scope = dialog or self.page
+        # Hộp chọn khung: tên dòng = tên file; hộp thêm thành phần (tạo ảnh): "tên file + loại" ("… Hình ảnh").
+        row = scope.get_by_role("option", name=re.compile(r"^\s*" + re.escape(name) + r"(\s|$)"))
+        preview = scope.locator(f'img[alt$="{name}"]')
+        seen = False
+        end = time.time() + 90
+        while time.time() < end:
+            if self.frames_attached() >= want:
+                return
+            try:
+                if row.count():
+                    seen = True
+                    if row.first.get_attribute("aria-selected", timeout=2_000) != "true":
+                        row.first.click(timeout=2_000)
+                    else:
+                        src = preview.first.get_attribute("src", timeout=2_000) if preview.count() else None
+                        add = self._role("button", "add_to_prompt", scope)
+                        if src and "/asb/" in src and add is not None:
+                            add.click(timeout=2_000)
+            except Exception:  # hộp vừa đóng / Angular vẽ lại dòng: đọc lại ở vòng sau
+                pass
+            time.sleep(0.5)
+        if not seen:
+            self.fail("frame", f"Tải ảnh lên Flow nhưng không thấy ảnh {name} trong hộp chọn khung “{label}”.")
+        self.fail("frame", f"Đã tải ảnh lên nhưng Flow không gắn vào ô “{label}”.")
+
     def _upload_frame(self, slot_key, label, image_path, want):
         """Bấm ô khung hình `slot_key`, tải ảnh lên, gắn vào câu lệnh; chờ đủ `want` ảnh trong ô soạn."""
         slot = self._wait_role("button", slot_key, 10)
@@ -741,18 +804,20 @@ class FlowSession:
         upload = self._wait_role("button", "upload", 10, scope=dialog)
         if upload is None:
             self.fail("frame", "Không thấy nút tải ảnh lên trong hộp chọn khung hình.")
-        with self.page.expect_file_chooser(timeout=15_000) as fc:
-            upload.click()
-        fc.value.set_files(str(image_path))
-        add = self._wait_role("button", "add_to_prompt", 90, scope=dialog)
-        if add is None:
-            self.fail("frame", "Tải ảnh lên Flow nhưng không thấy nút “Thêm vào câu lệnh”.")
-        add.click()
-        end = time.time() + 30
-        while time.time() < end and self.frames_attached() < want:
-            time.sleep(0.5)
-        if self.frames_attached() < want:
-            self.fail("frame", f"Đã chọn ảnh nhưng Flow không gắn vào ô “{label}”.")
+        # Tên riêng cho mỗi lần tải: tìm đúng dòng của ảnh này trong hộp (dự án có thể đã có ảnh trùng tên).
+        image_path = Path(image_path)
+        unique = self.debug_dir / "frames" / f"{slot_key.split('_')[0]}-{uuid.uuid4().hex[:8]}{image_path.suffix}"
+        unique.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(image_path, unique)
+        try:
+            with self.page.expect_file_chooser(timeout=15_000) as fc:
+                upload.click()
+            fc.value.set_files(str(unique))
+            self._attach_uploaded(dialog, unique.name, label, want)
+        finally:
+            unique.unlink(missing_ok=True)
+        if want > 1 and len(set(self.attached_sources())) < want:
+            self.fail("frame", f"Ô “{label}” nhận trùng ảnh ô Bắt đầu.")
 
     def upload_first_frame(self, image_path):
         if self.frame_attached():
@@ -764,6 +829,100 @@ class FlowSession:
         if self.frames_attached() >= 2:
             return
         self._upload_frame("end_slot", "Kết thúc", image_path, 2)
+
+    # -- tạo ảnh (Nano Banana, 0 tín dụng 12/2026): sửa ảnh nối theo ảnh gốc
+    _ASSET_SRCS_JS = """() => Array.from(document.querySelectorAll('img')).map(i => i.src)
+        .filter(s => s.includes('/asb/'))"""
+
+    def _image_settings(self, aspect):
+        """Cài đặt tạo ảnh: Hình ảnh, tỉ lệ `aspect`, x1. Trả về tên model ảnh (vd. "Nano Banana 3")."""
+        btn = self._settings_button()
+        if btn is None:
+            self.fail("image", "Không thấy nút cài đặt tạo trên Flow.")
+        btn.click()
+        time.sleep(1)
+        kind = self._wait_role("radio", "image", 5)
+        if kind is None:
+            self.fail("image", "Không thấy lựa chọn “Hình ảnh” trong cài đặt Flow.")
+        kind.click()
+        time.sleep(0.8)
+        menu = self._role("button", "aspect_menu")
+        if menu is not None and aspect not in menu.inner_text():
+            menu.click()
+            time.sleep(0.6)
+            item = self._visible(self.page.get_by_role("menuitemradio", name=re.compile(rf"^\s*{re.escape(aspect)}\b")))
+            if item is None:
+                self.fail("image", f"Không thấy tỉ lệ {aspect} khi tạo ảnh trên Flow.")
+            item.click()
+            time.sleep(0.6)
+        one = self._visible(self.page.get_by_role("radio", name=re.compile(r"^\s*x1\s*$")))
+        if one is not None:
+            one.click()
+            time.sleep(0.4)
+        model = self._visible(self.page.get_by_label(_rx("model_menu")))
+        name = model.inner_text().replace("arrow_drop_down", "").strip() if model is not None else None
+        self._close_popups()
+        return name
+
+    def _add_ingredient(self, image_path, want):
+        """Thêm một ảnh thành phần vào câu lệnh tạo ảnh (tên file riêng để chọn đúng dòng trong hộp)."""
+        plus = self._wait_role("button", "add_ingredient", 10)
+        if plus is None:
+            self.fail("image", "Không thấy nút thêm thành phần vào câu lệnh trên Flow.")
+        plus.click()
+        time.sleep(1)
+        dialog = self.page.locator(".cdk-overlay-container")
+        dialog = dialog if dialog.count() else None
+        upload = self._wait_role("button", "upload", 10, scope=dialog)
+        if upload is None:
+            self.fail("image", "Không thấy nút tải ảnh lên trong hộp thêm thành phần.")
+        image_path = Path(image_path)
+        unique = self.debug_dir / "frames" / f"ref{want}-{uuid.uuid4().hex[:8]}{image_path.suffix}"
+        unique.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(image_path, unique)
+        try:
+            with self.page.expect_file_chooser(timeout=15_000) as fc:
+                upload.click()
+            fc.value.set_files(str(unique))
+            self._attach_uploaded(dialog, unique.name, "thành phần", want)
+        finally:
+            unique.unlink(missing_ok=True)
+
+    def generate_image(self, images, prompt, out_path, aspect="9:16", timeout=240):
+        """Tạo 1 ảnh từ các ảnh thành phần `images` (theo thứ tự "image 1", "image 2"…) và prompt; lưu vào
+        `out_path`. Trả về tên model ảnh. Dùng trong dự án riêng (ảnh thành phần ở lại ô soạn)."""
+        self._close_popups()
+        model = self._image_settings(aspect)
+        for k, path in enumerate(images):
+            self._add_ingredient(path, k + 1)
+        before = set(self.page.evaluate(self._ASSET_SRCS_JS))
+        failed = len(_rx("failed").findall(self.body_text()))
+        self.fill_prompt(prompt)
+        self.submit()
+        end = time.time() + timeout
+        new = []
+        while time.time() < end and not new:
+            time.sleep(3)
+            new = [x for x in self.page.evaluate(self._ASSET_SRCS_JS) if x not in before]
+            text = self.body_text()
+            if not new and len(_rx("failed").findall(text)) > failed:
+                if _rx("policy").search(text):
+                    raise PolicyRejected("Flow từ chối tạo ảnh (chính sách).", debug=self.snapshot("image"))
+                self.fail("image", "Flow báo tạo ảnh không thành công.")
+        if not new:
+            self.fail("image", f"Flow không tạo xong ảnh sau {timeout} giây.")
+        time.sleep(2)  # ảnh đầy đủ có thể thay ảnh xem trước
+        src = [x for x in self.page.evaluate(self._ASSET_SRCS_JS) if x not in before][0]
+        resp = self.page.context.request.get(re.sub(r"=[^/=]*$", "", src) + "=s0", timeout=120_000)
+        data = resp.body() if resp.ok else b""
+        if not (data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n"):
+            self.fail("image", f"Tải ảnh từ Flow lỗi (HTTP {resp.status}).")
+        out_path = Path(out_path)
+        tmp = out_path.with_name(out_path.name + ".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, out_path)
+        self.log(f"[veo] Flow: tạo ảnh {model or '?'} {aspect} -> {out_path.name}")
+        return model
 
     # -- tạo video
     def fill_prompt(self, prompt):

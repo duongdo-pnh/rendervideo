@@ -172,6 +172,8 @@ venv/bin/pip install "torch==$MAIN_TORCH" "torchvision==$MAIN_TORCHVISION" --ind
 # resolved profile, and install the rest normally.
 grep -vE '^(torch==|torchvision==|--extra-index-url)' requirements.txt > "$ROOT/.install-tmp/main-requirements.txt"
 venv/bin/pip install -r "$ROOT/.install-tmp/main-requirements.txt"
+# Ghi lại requirements.txt đã cài: backend (app_updater.ensure_requirements) tự pip lại khi file này đổi.
+sha256sum requirements.txt | cut -d' ' -f1 > "$ROOT/.requirements-installed"
 venv/bin/pip install "gdown==5.2.0"
 venv/bin/python install/patch_basicsr.py
 

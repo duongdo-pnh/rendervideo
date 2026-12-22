@@ -405,6 +405,43 @@ def pip_install(requirements):
         raise RuntimeError(f"pip install lỗi: {(out.stderr or out.stdout).strip()[-500:]}")
 
 
+# Mã sha256 của requirements.txt đã cài vào venv (setup.sh, apply, ensure_requirements ghi sau khi pip xong).
+REQUIREMENTS_STAMP = ROOT / ".requirements-installed"
+
+
+def mark_requirements_installed(requirements=None):
+    sha = _file_sha(requirements or ROOT / "requirements.txt")
+    if sha:
+        REQUIREMENTS_STAMP.write_text(sha)
+
+
+def ensure_requirements():
+    """Cài thư viện Python còn thiếu khi requirements.txt đổi mà venv chưa theo kịp. Cài .deb bằng tay (hay vỏ desktop
+    giải nén bản mới) chỉ thay mã nguồn, không chạy pip: máy lên 1.4.9 từ bản trước Veo sẽ thiếu Playwright (điều
+    khiển Chrome cho Google Flow) và tab Veo chờ mãi. Backend gọi hàm này mỗi lần khởi động (luồng nền); pip bỏ qua
+    gói đã đủ. Bỏ qua khi venv là symlink (bản dev dùng chung venv của bản cài) hoặc đang chạy setup.sh.
+    Trả về True nếu đã chạy pip."""
+    req = ROOT / "requirements.txt"
+    sha = _file_sha(req)
+    venv = ROOT / "venv"
+    if not sha or not MAIN_PYTHON.is_file() or venv.is_symlink() or (ROOT / ".setup-in-progress").exists():
+        return False
+    try:
+        if REQUIREMENTS_STAMP.read_text().strip() == sha:
+            return False
+    except OSError:
+        pass
+    _log("requirements.txt khác bản đã cài vào venv — pip install (vd. Playwright cho Veo)")
+    work = ROOT / ".install-tmp"
+    work.mkdir(exist_ok=True)
+    copy = work / "requirements.txt"
+    shutil.copyfile(req, copy)
+    pip_install(copy)
+    REQUIREMENTS_STAMP.write_text(sha)
+    _log("đã cài đủ thư viện theo requirements.txt")
+    return True
+
+
 # ---------------------------------------------------------------- chờ rảnh + áp dụng
 
 def _set_pending(version):
@@ -555,6 +592,8 @@ def apply(src_tar, version, new_requirements=None, deb=None):
         _terminate(_lock_pid(script), script)
     subprocess.run(["tar", "-xzf", str(src_tar), "-C", str(ROOT)], check=True)
     VERSION_MARKER.write_text(version)
+    if new_requirements:
+        mark_requirements_installed()
     _clear_pending()
     write_state("idle", version, f"đã cập nhật lên {version}")
     _log(f"đã giải nén bản {version} — khởi động lại backend")

@@ -6,12 +6,13 @@ import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { useNotify } from '../../components/notifications/NotificationProvider'
 import { ApiError } from '../../api/client'
-import { checkVeoLogin, closeVeoBrowser, openVeoBrowser, type VeoStatus } from '../../api/veo'
+import { Checkbox } from '../../components/form/Checkbox'
+import { checkVeoLogin, closeVeoBrowser, openVeoBrowser, setVeoAkali, type VeoStatus } from '../../api/veo'
 
 /** Chrome riêng của Veo: người dùng tự đăng nhập Google một lần, app dùng lại phiên đó cho mọi job. */
 export function BrowserCard({ status, onChanged }: { status: VeoStatus | null; onChanged: (s: VeoStatus) => void }) {
   const notify = useNotify()
-  const [busy, setBusy] = useState<'open' | 'check' | 'close' | null>(null)
+  const [busy, setBusy] = useState<'open' | 'check' | 'close' | 'akali' | null>(null)
   const run = async (kind: 'open' | 'check' | 'close') => {
     setBusy(kind)
     try {
@@ -23,6 +24,18 @@ export function BrowserCard({ status, onChanged }: { status: VeoStatus | null; o
       if (kind === 'check' && !s.browser.logged_in) notify.error('Flow chưa đăng nhập — bấm “Mở trình duyệt” và đăng nhập Google.')
     } catch (err) {
       notify.error(err instanceof ApiError ? err.message : 'Không thực hiện được.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const toggleAkali = async (enabled: boolean) => {
+    setBusy('akali')
+    try {
+      onChanged(await setVeoAkali(enabled))
+      notify.success(enabled ? 'Đã bật: máy nhận job Veo từ akali khi đủ điều kiện.' : 'Đã tắt nhận job Veo từ akali.')
+    } catch (err) {
+      notify.error(err instanceof ApiError ? err.message : 'Không lưu được.')
     } finally {
       setBusy(null)
     }
@@ -62,6 +75,26 @@ export function BrowserCard({ status, onChanged }: { status: VeoStatus | null; o
         ))}
         {b && !b.display && (
           <p className="text-xs text-slate-400">Không thấy màn hình đăng nhập Ubuntu: chỉ mở được cửa sổ đăng nhập khi có người đăng nhập vào máy.</p>
+        )}
+        {status?.akali && (
+          <div className="space-y-1 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <Checkbox label="Nhận job Veo từ akali" checked={status.akali.enabled}
+              onChange={(v) => toggleAkali(v)} />
+            <p className="text-xs text-slate-500">
+              Job dùng credit Flow của tài khoản đang đăng nhập ở máy này; source tự đẩy lên Drive (folder veo__job&lt;id&gt;).
+            </p>
+            {status.akali.enabled && (
+              status.akali.reason ? (
+                <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> Chưa nhận được: {status.akali.reason}
+                </p>
+              ) : (
+                <p className="flex items-center gap-1.5 text-xs text-emerald-600">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> Sẵn sàng — lần hỏi việc tới máy sẽ nhận job Veo
+                </p>
+              )
+            )}
+          </div>
         )}
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" loading={busy === 'open'} disabled={!!busy || (b ? !b.chrome : false)} onClick={() => run('open')}>

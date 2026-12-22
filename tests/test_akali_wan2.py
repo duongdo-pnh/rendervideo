@@ -40,6 +40,10 @@ class ClaimEnginesTests(unittest.TestCase):
         patcher = patch.object(tbdub_adapter, "unavailable_reason", return_value=("Chưa cài TBDub", ["x"]))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Máy test có thể đang đăng nhập Flow: coi như không nhận veo (test riêng ở test_akali_veo.py).
+        patcher = patch.object(ab, "_veo_unavailable", return_value="tắt trong test")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_tbdub_declared_when_installed(self):
         import tbdub_adapter

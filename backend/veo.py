@@ -3,11 +3,9 @@
 Job do veo_worker.py chạy; router này chỉ tạo/đọc/điều khiển job và phục vụ file (ảnh, clip, source).
 """
 import json
-import math
 import re
 import shutil
 import time
-import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -15,18 +13,13 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from veo_source import assemble, continuation, flow, prompts
+from veo_source import assemble, flow, jobs, prompts
 from veo_source import db as vdb
 
 router = APIRouter(prefix="/api/veo", tags=["veo"])
 
 ROOT = Path(__file__).resolve().parent.parent
 JOBS_DIR = ROOT / "uploads" / "veo"
-_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
-ASPECTS = ("9:16", "16:9")
-# lite = Veo 3.1 Lite, omni = Omni 1.2 Flash (Flow); fast/quality cho gói có Veo Fast/Quality.
-MODELS = ("lite", "fast", "quality", "omni")
-MIN_SECONDS, MAX_SECONDS = 10, 600
 
 _db_ready = False
 
@@ -72,6 +65,10 @@ def _public(job):
         "output_url": _file_url(jid, "source", "source.mp4") if out and Path(out).is_file() else None,
         "output_info": job.get("output_info") or None,
         "debug_url": _file_url(jid, "debug", job["debug"]) if job.get("debug") else None,
+        "drive_link": job.get("drive_link"),
+        "drive_error": job.get("drive_error"),
+        "drive_pending": bool(job.get("drive_pending")),
+        "drive_next_at": job.get("drive_next_at"),
         "created_at": job["created_at"],
         "updated_at": job["updated_at"],
     }
@@ -88,6 +85,9 @@ def _get(job_id):
 
 def _playwright_ready():
     try:
+        import importlib
+
+        importlib.invalidate_caches()  # vừa được backend tự pip install (app_updater.ensure_requirements)
         import playwright  # noqa: F401
         return True
     except ImportError:
@@ -109,6 +109,7 @@ def status():
         "playwright": _playwright_ready(),
         "worker": _worker_running(),
         "flow_url": flow.FLOW_URL,
+        "akali": _akali_status(),
         "defaults": {
             "target_seconds": 90,
             "aspect": "9:16",
@@ -119,6 +120,31 @@ def status():
             "blend_frames": assemble.BLEND_FRAMES,
         },
     }
+
+
+def _akali_status():
+    """Nhận job Veo từ akali: công tắc + lý do máy chưa nhận được (None = lần claim sau nhận được)."""
+    import akali_bridge
+
+    try:
+        reason = akali_bridge._veo_unavailable()
+        if reason is None and not akali_bridge.bridge_enabled():
+            reason = "máy chưa kết nối akali (tab akali)"
+    except Exception as e:
+        reason = f"không kiểm tra được: {e}"
+    return {"enabled": akali_bridge.veo_enabled(), "reason": reason}
+
+
+class AkaliIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/akali")
+def set_akali(body: AkaliIn):
+    import akali_bridge
+
+    akali_bridge.set_veo_enabled(body.enabled)
+    return status()
 
 
 @router.post("/browser/open")
@@ -134,7 +160,7 @@ def open_browser():
 @router.post("/browser/check")
 def check_browser():
     if not _playwright_ready():
-        raise HTTPException(409, "Máy chưa cài Playwright — chờ app cập nhật xong thư viện rồi thử lại.")
+        raise HTTPException(409, "Máy chưa cài Playwright — app đang tự cài thư viện điều khiển Chrome, chờ vài phút rồi thử lại.")
     try:
         if flow.check_login() and not _db().any_active():
             flow.go_background()  # đăng nhập xong: đóng cửa sổ, Chrome chạy nền (ẩn) cho các job
@@ -174,6 +200,8 @@ def list_prompts():
         {"key": "{Nguoi}", "note": "Cô / Anh (theo giới tính)"},
         {"key": "{nguoi}", "note": "cô / anh (viết thường)"},
         {"key": "{doan_tay}", "note": "Đoạn mô tả tay — tự đổi sang cầm sản phẩm khi bật Cầm sản phẩm"},
+        {"key": "{doan_cu_chi}", "note": "Cử chỉ giới thiệu bán hàng tự nhiên — tự đổi sang cầm sản phẩm khi bật "
+                                         "Cầm sản phẩm"},
         {"key": "{doan_tu_the}", "note": "Câu tư thế đứng / ngồi"},
     ], "policy_notes": list(prompts.POLICY_NOTES)}
 
@@ -196,12 +224,11 @@ def delete_prompt(prompt_id: int):
 
 
 def _template_body(template_id, body):
-    if body:
-        return body
-    tpl = _db().get_prompt(template_id) if template_id else _db().default_prompt()
-    if not tpl:
-        raise HTTPException(404, "Không tìm thấy mẫu prompt.")
-    return tpl["body"]
+    _db()
+    try:
+        return jobs.template_body(template_id, body)
+    except jobs.JobError as e:
+        raise HTTPException(e.status, str(e)) from None
 
 
 @router.post("/prompt/preview")
@@ -213,9 +240,7 @@ def preview_prompt(body: PreviewIn):
 
 # ---------------------------------------------------------------- job
 
-def _clean_name(value, fallback):
-    name = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", " ", value or "").strip()
-    return (name or fallback)[:120]
+_clean_name = jobs.clean_name
 
 
 @router.post("/jobs", status_code=201)
@@ -229,75 +254,35 @@ async def create_job(
     aspect: str = Form("9:16"),
     model: str = Form("lite"),
     final_model: str = Form(""),
+    reset_every: int = Form(0),
     outputs: int = Form(2),
     keep_seconds: float = Form(assemble.KEEP_SECONDS),
     blend_frames: int = Form(assemble.BLEND_FRAMES),
     turn_min_seconds: float = Form(assemble.TURN_MIN_SECONDS),
-    mode: str = Form("reverse"),
+    mode: str = Form("continuation"),
     interpolate: bool = Form(False),
     clean_logo: bool = Form(False),
+    regen_frames: bool = Form(False),
+    seam_agent: bool = Form(True),
+    lite_only: bool = Form(False),
+    agent_cuts: bool = Form(False),
 ):
-    ext = Path(image.filename or "").suffix.lower()
-    if ext not in _IMAGE_EXTS:
-        raise HTTPException(422, f"Ảnh: định dạng không hỗ trợ ({', '.join(sorted(_IMAGE_EXTS))}).")
-    if not MIN_SECONDS <= target_seconds <= MAX_SECONDS:
-        raise HTTPException(422, f"Thời lượng source phải trong khoảng {MIN_SECONDS}–{MAX_SECONDS} giây.")
-    if mode not in ("original", "reverse", "continuation", "hybrid"):
-        raise HTTPException(422, "Chế độ ghép không hợp lệ.")
-    if mode == "hybrid":
-        turn_min_seconds, keep_seconds = 4.0, 8.0
-    if aspect not in ASPECTS:
-        raise HTTPException(422, "Tỉ lệ khung chỉ nhận 9:16 hoặc 16:9.")
-    if model not in MODELS or (final_model and final_model not in MODELS):
-        raise HTTPException(422, f"Model chỉ nhận: {', '.join(MODELS)}.")
-    if not 1 <= outputs <= 4:
-        raise HTTPException(422, "Số video mỗi lượt phải từ 1 đến 4.")
-    if mode == "continuation":
-        outputs = 1
-    if not 3 <= keep_seconds <= 8:
-        raise HTTPException(422, "Giữ mỗi clip phải từ 3 đến 8 giây.")
-    if not 0 <= blend_frames <= 12:
-        raise HTTPException(422, "Số khung hoà trộn ở mối nối phải từ 0 đến 12.")
-    _check_turn_min(turn_min_seconds)
     try:
-        opts = prompts.options_from(json.loads(options or "{}"))
+        opts = json.loads(options or "{}")
     except ValueError:
         raise HTTPException(422, "Tuỳ chọn prompt không hợp lệ.") from None
-    text = prompt.strip() or prompts.base_prompt(_template_body(template_id, None), opts)
-    if len(text) > 5000:
-        raise HTTPException(422, "Prompt quá dài (tối đa 5000 ký tự).")
-
     data = await image.read()
-    if not data:
-        raise HTTPException(422, "Ảnh rỗng.")
-    stem = Path(image.filename or "anh").stem
-    settings = {"aspect": aspect, "model": model, "outputs": outputs, "keep_seconds": keep_seconds,
-                "blend_frames": blend_frames, "turn_min_seconds": turn_min_seconds}
-    settings.update(mode=mode, interpolate=interpolate, clean_logo=clean_logo)
-    if mode == "continuation" and final_model and final_model != model:
-        settings["final_model"] = final_model
-    # Tạo đủ clip cho cả thời lượng (VEO_SOURCE_MAX_SECONDS > 0 thì giới hạn source và lặp lại khi ghép).
-    source = assemble.source_seconds(target_seconds)
-    if mode == "hybrid":
-        # Bắt đầu từ số tối thiểu, tăng dần theo thời lượng thực đã phân tích.
-        needed = assemble.pairs_needed(source, 8, 24.0, blend_frames)
-    elif mode == "continuation":
-        needed = math.ceil((source * 24 - 1) / 191)
-    elif mode == "original":
-        needed = math.ceil(source / continuation.ANCHOR_CLIP_SECONDS)
-    else:
-        needed = assemble.pairs_needed(source, keep_seconds, 24.0, blend_frames, turn_min_seconds)
-    staging = JOBS_DIR / f".new-{uuid.uuid4().hex}"
-    staging.mkdir(parents=True, exist_ok=True)
-    img_name = f"input{ext}"
-    (staging / img_name).write_bytes(data)
-    job = _db().create_job(_clean_name(name, stem), staging / img_name, opts, text, template_id, target_seconds,
-                           settings, needed)
-    final = _job_dir(job["id"])
-    if final.exists():
-        shutil.rmtree(final, ignore_errors=True)  # thư mục sót lại của một job cũ cùng số (DB bị xoá)
-    staging.rename(final)
-    _db().update(job["id"], image_path=str(final / img_name))
+    _db()
+    try:
+        job = jobs.create(JOBS_DIR, data, Path(image.filename or "").suffix, name=name,
+                          stem=Path(image.filename or "anh").stem, target_seconds=target_seconds, options=opts,
+                          prompt=prompt, template_id=template_id, aspect=aspect, model=model,
+                          final_model=final_model, reset_every=reset_every, outputs=outputs,
+                          keep_seconds=keep_seconds, blend_frames=blend_frames, turn_min_seconds=turn_min_seconds,
+                          mode=mode, interpolate=interpolate, clean_logo=clean_logo, regen_frames=regen_frames,
+                          seam_agent=seam_agent, lite_only=lite_only, agent_cuts=agent_cuts)
+    except jobs.JobError as e:
+        raise HTTPException(e.status, str(e)) from None
     return _public(_get(job["id"]))
 
 
@@ -358,9 +343,10 @@ class AssembleIn(BaseModel):
 
 
 def _check_turn_min(value):
-    """0 = cắt cứng ở keep_seconds (7:19 như CapCut); 3–8 = tự chọn điểm quay đầu chậm nhất từ giây đó."""
-    if not (value == 0 or 3 <= value <= 8):
-        raise HTTPException(422, "Điểm quay đầu sớm nhất phải là 0 (cắt cứng) hoặc từ 3 đến 8 giây.")
+    try:
+        jobs.check_turn_min(value)
+    except jobs.JobError as e:
+        raise HTTPException(e.status, str(e)) from None
 
 
 @router.post("/jobs/{job_id}/assemble")
@@ -374,9 +360,9 @@ def reassemble(job_id: int, body: AssembleIn):
     if not use or not use <= files:
         raise HTTPException(422, "Chọn ít nhất một clip của job này để ghép.")
     settings = dict(job["settings"])
-    for key in ("interpolate", "clean_logo"):
-        if getattr(body, key) is not None:
-            settings[key] = getattr(body, key)
+    settings["interpolate"] = False  # đã bỏ nội suy 30 FPS: ghép lại job cũ cũng xuất 24 FPS
+    if body.clean_logo is not None:
+        settings["clean_logo"] = body.clean_logo
     if body.keep_seconds is not None:
         if not 3 <= body.keep_seconds <= 8:
             raise HTTPException(422, "Giữ mỗi clip phải từ 3 đến 8 giây.")
@@ -390,11 +376,28 @@ def reassemble(job_id: int, body: AssembleIn):
         settings["turn_min_seconds"] = body.turn_min_seconds
     fields = {"clips": [dict(c, use=c["file"] in use) for c in job["clips"]], "settings": settings}
     if body.target_seconds is not None:
-        if not MIN_SECONDS <= body.target_seconds <= MAX_SECONDS:
-            raise HTTPException(422, f"Thời lượng source phải trong khoảng {MIN_SECONDS}–{MAX_SECONDS} giây.")
+        if not jobs.MIN_SECONDS <= body.target_seconds <= jobs.MAX_SECONDS:
+            raise HTTPException(422, f"Thời lượng source phải trong khoảng {jobs.MIN_SECONDS}–{jobs.MAX_SECONDS} giây.")
         fields["target_seconds"] = body.target_seconds
     _db().update(job_id, **fields)
     return _public(_db().requeue(job_id, status="reassemble", message="Chờ ghép lại"))
+
+
+@router.post("/jobs/{job_id}/drive")
+def push_to_drive(job_id: int):
+    """Đưa source vào hàng chờ đẩy Drive (job xong trước khi có tính năng này, hoặc đã bỏ đẩy vì lỗi)."""
+    from datetime import datetime
+
+    import google_drive_upload as gdrive
+
+    job = _get(job_id)
+    out = job.get("output_path")
+    if job["status"] != "done" or not out or not Path(out).is_file():
+        raise HTTPException(409, "Job chưa có source để đẩy lên Drive.")
+    if not gdrive.drive_enabled():
+        raise HTTPException(409, "Máy chưa bật đẩy Google Drive (bật ở trang Google Drive).")
+    _db().update(job_id, **vdb.drive_queue_fields(datetime.now().strftime("%d-%m-%Y")))
+    return _public(_get(job_id))
 
 
 @router.delete("/jobs/{job_id}")

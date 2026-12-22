@@ -6,6 +6,7 @@ new frontend (Phase 2) reaches feature parity — this is additive, not a cutove
 """
 import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -23,9 +24,20 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger("rendervideo")
 
 
+def _ensure_requirements():
+    """Thư viện theo requirements.txt mới (vd. Playwright cho Veo) khi máy lên bản mới bằng .deb mà chưa pip."""
+    try:
+        import app_updater
+
+        app_updater.ensure_requirements()
+    except Exception as e:  # không chặn app: tab Veo tự báo thiếu Playwright
+        logger.warning("Không tự cài được thư viện theo requirements.txt: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    threading.Thread(target=_ensure_requirements, name="ensure-requirements", daemon=True).start()
     workers.start_all()
     poll_task = asyncio.create_task(ws.poll_loop())
     try:
