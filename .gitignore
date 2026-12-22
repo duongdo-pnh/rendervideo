@@ -133,6 +133,7 @@ token*.json
 venv/
 .venv/
 /venv.backup/
+/.gradio/
 __pycache__/
 *.pyc
 
