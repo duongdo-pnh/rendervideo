@@ -1,0 +1,74 @@
+{
+ "pose box1": {
+  "mean": 0.44,
+  "max": 4,
+  "gt2": 0.008,
+  "hyst_changed": 0.0,
+  "hyst_max": 0,
+  "hyst_cost_paid_max": 0.039
+ },
+ "pose box3": {
+  "mean": 0.28,
+  "max": 2,
+  "gt2": 0.0,
+  "hyst_changed": 0.0,
+  "hyst_max": 0,
+  "hyst_cost_paid_max": 0.039
+ },
+ "pose box5": {
+  "mean": 0.11,
+  "max": 3,
+  "gt2": 0.004,
+  "hyst_changed": 0.0,
+  "hyst_max": 0,
+  "hyst_cost_paid_max": 0.03
+ },
+ "pose+count box1": {
+  "mean": 1.87,
+  "max": 16,
+  "gt2": 0.315,
+  "hyst_changed": 0.208,
+  "hyst_max": 16,
+  "hyst_cost_paid_max": 0.225
+ },
+ "pose+count box3": {
+  "mean": 1.87,
+  "max": 16,
+  "gt2": 0.304,
+  "hyst_changed": 0.158,
+  "hyst_max": 16,
+  "hyst_cost_paid_max": 0.562
+ },
+ "pose+count box5": {
+  "mean": 1.92,
+  "max": 18,
+  "gt2": 0.308,
+  "hyst_changed": 0.119,
+  "hyst_max": 12,
+  "hyst_cost_paid_max": 0.546
+ },
+ "pose+cont box1": {
+  "mean": 1.75,
+  "max": 24,
+  "gt2": 0.204,
+  "hyst_changed": 0.069,
+  "hyst_max": 24,
+  "hyst_cost_paid_max": 0.235
+ },
+ "pose+cont box3": {
+  "mean": 1.49,
+  "max": 17,
+  "gt2": 0.188,
+  "hyst_changed": 0.058,
+  "hyst_max": 17,
+  "hyst_cost_paid_max": 0.3
+ },
+ "pose+cont box5": {
+  "mean": 1.37,
+  "max": 16,
+  "gt2": 0.212,
+  "hyst_changed": 0.038,
+  "hyst_max": 16,
+  "hyst_cost_paid_max": 0.335
+ }
+}

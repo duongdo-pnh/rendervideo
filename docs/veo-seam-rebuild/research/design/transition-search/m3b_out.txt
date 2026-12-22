@@ -1,0 +1,30 @@
+### 44_clip_05 164 41_clip_01 4 1.0 8 s
+  two-band aligned xfade L= 8  jump=1.99 jump_at=-1 slow=0.78 burst=1.95 acc=2.47 sharp=0.79
+  two-band aligned xfade L=12  jump=1.54 jump_at=5 slow=0.74 burst=1.59 acc=2.61 sharp=0.79
+  two-band aligned xfade L=16  jump=1.68 jump_at=7 slow=0.68 burst=1.59 acc=2.60 sharp=0.79
+### 43_clip_02 134 43_clip_03 4 1.0 8 s
+  two-band aligned xfade L= 8  jump=1.75 jump_at=0 slow=0.57 burst=1.56 acc=5.72 sharp=0.91
+  two-band aligned xfade L=12  jump=1.43 jump_at=-3 slow=0.57 burst=1.44 acc=6.33 sharp=0.89
+  two-band aligned xfade L=16  jump=1.51 jump_at=-7 slow=0.57 burst=1.46 acc=4.36 sharp=0.88
+### 43_clip_05 181 43_clip_01 4 1.0 8
+  two-band aligned xfade L= 8  jump=1.83 jump_at=9 slow=0.45 burst=1.55 acc=8.60 sharp=0.89
+  two-band aligned xfade L=12  jump=2.21 jump_at=5 slow=0.50 burst=1.59 acc=8.60 sharp=0.87
+  two-band aligned xfade L=16  jump=2.17 jump_at=7 slow=0.53 burst=1.59 acc=8.60 sharp=0.87
+### 45_clip_06 142 42_clip_01 38 1.0 8 s
+  two-band aligned xfade L= 8  jump=3.28 jump_at=-2 slow=0.87 burst=4.52 acc=8.40 sharp=0.61
+  two-band aligned xfade L=12  jump=2.61 jump_at=-2 slow=0.87 burst=3.59 acc=12.59 sharp=0.61
+  two-band aligned xfade L=16  jump=2.27 jump_at=-6 slow=0.87 burst=3.03 acc=6.98 sharp=0.61
+### 44_clip_03 191 44_clip_06 27 1.0 8 s
+  two-band aligned xfade L= 8  jump=4.35 jump_at=-1 slow=0.67 burst=5.21 acc=8.50 sharp=0.59
+  two-band aligned xfade L=12  jump=3.25 jump_at=0 slow=0.88 burst=3.86 acc=8.38 sharp=0.60
+  two-band aligned xfade L=16  jump=3.09 jump_at=3 slow=1.03 burst=3.15 acc=10.00 sharp=0.60
+### 45_clip_02 106 43_clip_03 48 1.0 8
+  two-band aligned xfade L= 8  jump=2.98 jump_at=-1 slow=1.04 burst=3.20 acc=11.84 sharp=0.60
+  two-band aligned xfade L=12  jump=2.31 jump_at=-1 slow=1.02 burst=2.37 acc=9.66 sharp=0.60
+  two-band aligned xfade L=16  jump=1.98 jump_at=-1 slow=0.95 burst=1.97 acc=8.12 sharp=0.61
+### 44_clip_01 146 44_clip_03 6 1.0 12 s
+  two-band aligned xfade L=12  jump=2.03 jump_at=5 slow=0.69 burst=2.35 acc=3.30 sharp=0.86
+  two-band aligned xfade L=16  jump=1.95 jump_at=7 slow=0.60 burst=2.38 acc=2.78 sharp=0.86
+### 44_clip_06 139 44_clip_07 6 1.0 12
+  two-band aligned xfade L=12  jump=2.33 jump_at=-14 slow=0.50 burst=1.85 acc=2.56 sharp=0.91
+  two-band aligned xfade L=16  jump=2.33 jump_at=-14 slow=0.50 burst=1.65 acc=4.05 sharp=0.91

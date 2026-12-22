@@ -1,0 +1,80 @@
+{
+ "lens": "evidence",
+ "scores": [
+  {
+   "key": "perception-first",
+   "score": 7.5,
+   "rationale": "This design fits the measured failure modes most closely, and most of its levers are free. Jump and sharpness pop: the always-on full-carry handoff with sharpness restore is measured in out_D.txt. Max step falls from 2.30-3.84 to 1.22-1.70 on the direct seams, per-frame pop from about 0.15-0.19 to 0.04-0.06, and sharp_dip is 0.99-1.02. That goes straight at fact 2 (frame-0 texture re-render) and does not pretend a cut choice can fix it. It also correctly drops the high-pass-only handoff, which it measured as failing. Stall and burst: the arc-length retime of the seam zone was simulated on measured speeds for all 25 baseline seams (out_E.txt). That is the widest sample of any design. It replaces the ±12 stall guard that let the valley ship (fact 4) and also handles B's catch-up bursts up to 10.65x. Sharpness: the one-model-per-video rule targets the mixed-model seams, all 4 of which were flagged. Reversal: it is honest that assembly cannot fix one, keeps settled anchors and flags the rest. Its loop finding (straight Omni->Omni joins at 4.1-5.8x, with real low-frequency offset) is backed by out_D and correctly challenges the memory note and the untested UI default. Weaknesses: the retime is simulated, not rendered. dtau up to 3 and burst slow-down through nudge frames could add skip or warp artefacts, and its face-speed cap is untested. The two job-38 seams with very deep valleys stay unfixed. Lite-only continuation with Lite restarts runs into the roughly 13x restart gap, so expect many give-up flags. 'Which moment' barely changes: the anchor is still near-still, with a widened window and a settle term.",
+   "best_ideas": [
+    "Full-carry texture handoff plus a Laplacian-target sharpness restore. It is measured to remove both the step and the blend softening.",
+    "A seam-zone arc-length retime that matches va to vb across the seam. One map both compresses the valley and slows B's burst, and it replaces the stall_map seam guard.",
+    "No dissolves between different poses: at most 3 geometry-only carry frames, otherwise give up and flag.",
+    "One metric suite shared by planning, verification and benchmarking, with natural-distribution thresholds and per-frame sharpness pop as a pass criterion, so blur is not rewarded.",
+    "One model per video, to remove the Lite<->Omni pop by policy.",
+    "Measured warning that loop seams are not invisible at pixel level and need a bridge plus the handoff before loop stays the default."
+   ],
+   "fatal_flaws": [
+    "The retime gains are simulated on speed curves, not rendered. Artefacts from dtau up to 3 and from 2x slow-down nudge frames are unmeasured.",
+    "A Lite-only policy with Lite restarts still has the 4.6-13x restart pose gap. Many seams would be flagged rather than fixed, and nothing refreshes identity.",
+    "Reversals inside B stay at about 4 without paying for outputs=2."
+   ]
+  },
+  {
+   "key": "generation-overlap",
+   "score": 7,
+   "rationale": "It is strongly evidence-driven, and it falsified a tempting idea on real data. In overlap.py / o44_01.json, B diverges from A's own continuation, going from a 1.64 floor to more than 5 steps by t=8. The turning-point argument has real support: 101 natural speed minima show the same random direction statistics as seams (median cosine -0.01), against 0.51 at moving frames. That gives a principled 'which moment' rule for the reversal and stall modes, the ones assembly cannot fix. The texture handover is measured on 4 real direct seams in handover.jsonl: 1.9-2.8 down to 0.69-0.96 relative to the neighbours, with the in-window maximum being B's own motion. It also shows that trimming B's head hurts. K=2 selection with a deterministic head score aims at the measured site of the worst defects (+2..+8 inside B: reversal, slow head, burst), and AGY is reduced to a veto. Protect windows for pace_map and stall_map fix fact 4. Weaknesses: the main generation-side claim (moving anchors flagged 8/13 against rest anchors 0/2) rests on n=2. Whether B generated from a turning-point frame behaves the same is unproven. VPblend, the claimed fix for the measured 0.79-0.88 sharpness dip, is untested. The retime is weaker than perception-first's (speed-up only, at most 2x and 8 frames) and leaves in-B bursts up to 2.5 to the selector. Continuing from the Omni end frame keeps a Lite<->Omni texture seam, which the design admits becomes only a fade. Shorter keeps plus K=2 cost about +80% credits, and generation is more complex.",
+   "best_ideas": [
+    "Turning-point anchor (the latest local speed minimum after a deceleration). A direction change there matches natural statistics, so B's random start direction reads as a new gesture.",
+    "Turning points cost no new A: later turning points in the same A act as fallback anchors if every B candidate fails.",
+    "K=2 Lite outputs with a deterministic head score (frames to reach 0.7x, burst, inner reversal, direction) and AGY as veto only.",
+    "Usable-length rule: a QA defect at second s truncates the candidate instead of discarding it.",
+    "Never trim B's head on a direct seam (measured as worse), and add seam protect windows to pace_map and stall_map.",
+    "Continue Lite from the Omni return's end frame (prepare_next) instead of restarting from the original, which removes the hub pose residual.",
+    "Falsification-first method: the overlap idea was killed with data before anyone built it."
+   ],
+   "fatal_flaws": [
+    "The anchor-motion vs flag evidence is a 13 vs 2 split. The benefit of turning-point anchoring for B's head distribution is unproven and needs credits.",
+    "VPblend's claimed removal of the sharpness dip is not measured. The measured handover dips to 0.79-0.88.",
+    "Its retime is too weak for burst and deep-valley heads. Those depend on the K=2 selector's pass rates, which come from 17+12 samples.",
+    "The mixed Lite/Omni seam remains whenever an Omni refresh is used."
+   ]
+  },
+  {
+   "key": "simplify-robust",
+   "score": 4.5,
+   "rationale": "It optimises mostly what the data says is not the problem. Its centrepiece measurement is the stability of the argmin under perturbation, on 65 return->start pairs. In continuation the cut is locked at generation, so pose-only cut selection is close to moot there. The user's 'not stable' complaint is mainly about seam quality, and none of the measured failure modes is flip-flop. On the modes that matter: the drop-only retime is real-frame and measured (retime.json: slow_min 0.30-0.58 rising to 0.54-0.71), a genuine stall/freeze gain. But retime.json also shows max_step unchanged (2.53, 2.62, 6.81 on direct seams), so jumps are untouched by it. The jump fix for direct seams, a 2-frame Interpolator.between, is unrendered; it amounts to a texture cross-dissolve with a sharpness dip. It deletes the handoff, the one assembly lever measured by two other designs to cut the texture step to about 1.2-1.6. Sharpness pop in continuation is explicitly not addressed. Reversal relies on an outputs=2 choice with a 0.2 margin that will rarely fire. In loop mode it relies on a 4-frame between bridge across a residual of 3.3-4.3 steps, at the edge of fact 8's limit, with 'max step ≤1.97' simulated, not rendered. Its own measurement that the loop residual is pose/hand, not texture, is useful and consistent with perception-first's low-frequency 1.4-2.2. Drop-only speed-up is capped at 2x, but B heads run at 0.25x. The deletions and benchmark gates are valuable engineering hygiene.",
+   "best_ideas": [
+    "Drop-only seam-local retime: real frames only, with a d(k,k+2) ≤ 1.2 guard so a drop never creates a jump. Measured to lift slow_min above the natural p05.",
+    "Frozen jobs 37-45 benchmark with determinism, stability, duration and synthetic-frame gates, plus an eye-check contact video before any baseline update.",
+    "frame_map stored in the plan so verification needs no aligner (the recorded seam positions were off by up to 39 frames).",
+    "Box-filtered cost plus hysteresis against the stored plan, for reproducible re-assembly.",
+    "Large dead-code removal: seams.py, pool, tune_seams, AGY rankers, the silent algorithm switch in the UI."
+   ],
+   "fatal_flaws": [
+    "Deletes the texture handoff and replaces it with an unmeasured 2-frame between. The jump and sharpness pop from frame-0 re-render (fact 2) are effectively left in place.",
+    "Its main evidence (cut stability) addresses a failure mode the baseline does not list. Jump, sharpness, reversal and morph remain largely unaddressed.",
+    "The loop bridge of 4 between-frames across a 3.3-4.3-step pose residual borders on the morph regime, and only simulation supports it.",
+    "The 2x drop cap cannot compress 0.25x B heads."
+   ]
+  },
+  {
+   "key": "transition-search",
+   "score": 4,
+   "rationale": "It applies a principled video-texture/motion-graph planner to a problem the evidence says is mostly not a search problem. For direct continuation seams (the majority) it depends on G1: anchors 16-40 frames early, at moderate speed, so that A and B overlap while moving. Generation-overlap's falsification on the same job-44 pair finds B diverging from A's continuation by t=4-8, and transition-search's own landmark-based 'agreement within noise' uses a coarse floored unit. Its rendered direct-seam results (m3b_out.txt: jump 1.95-2.33, sharp 0.86-0.91, slow 0.50-0.69) are no better than the simple fixed-cut handoffs others measured (1.22-1.64 max step, no sharpness dip) that need no regeneration. Moving anchors also bring back the reversal risk the critique flags (question 7). Crossfading two different renders shows ghosting: face sharpness 0.59-0.61 on chain->restart seams in m3b_out. That repeats the historical failure of cross-fading two different motions (fact 8). Its real wins are loop/return seams (jump 1.43-2.21, slow 0.5-0.78), but only on Omni->Omni proxies. Folding the retime into the plan is good. The cost is high: Holistic at about 60 s per clip under load, plus a DP, 4 new modules and about 1,500 deleted lines. It is also tuned on ungraded clips, which inflates straight-cut baselines.",
+   "best_ideas": [
+    "One metric used for candidate scoring, rendered preview and final verification, with no division by bridge+1.",
+    "A 12-frame look-ahead into B for speed and reversal, matching where the defects actually occur.",
+    "Retime folded into the seam plan (rate inside the transition fixed, then eased), so pacing cannot undo a seam afterwards.",
+    "Infeasibility gate: Lite restarts with a residual above about 3 are declared infeasible and request a return/closing clip instead of a morph.",
+    "P_abs vs P_shape pose views: per-frame normalisation hid a real scale jump (45/06->42/01).",
+    "AGY veto cached by candidate hash."
+   ],
+   "fatal_flaws": [
+    "The direct-seam strategy hinges on G1 overlap, which the overlap measurement on job 44 contradicts. Its direct results are not better than a fixed-cut texture handoff and cost extra generation.",
+    "Crossfading two renders ghosts (face sharpness about 0.60), an unsolved problem that the design admits.",
+    "It optimises the cut search, which the verified facts say cannot fix direct seams (the cut is locked at generation, and the texture step is independent of (m,n)).",
+    "Heavy compute (Holistic per clip) and a large rewrite, tuned on ungraded clips."
+   ]
+  }
+ ]
+}

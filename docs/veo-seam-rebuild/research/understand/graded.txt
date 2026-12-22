@@ -1,0 +1,18 @@
+/home/render-3090-tk/code/rendervideo/venv/lib/python3.10/site-packages/google/protobuf/symbol_database.py:55: UserWarning: SymbolDatabase.GetPrototype() is deprecated. Please use message_factory.GetMessageClass() instead. SymbolDatabase.GetPrototype() will be removed soon.
+  warnings.warn('SymbolDatabase.GetPrototype() is deprecated. Please '
+39 clip_02.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+39 clip_03.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+39 clip_04.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+42 clip_02.mp4 keep 191 move False A_last_graded_vs_next.png 0.01 B0g_vs_next 1.92 seam A_last->B1 2.24 A->B2 2.72 A tail steps [0.75, 0.67, 0.74, 0.86, 0.89, 0.87, 0.91] B head steps [0.71, 0.67, 0.68, 0.85, 0.61, 0.63, 0.89, 0.83]
+42 clip_03.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+42 clip_05.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift 0.049
+44 clip_03.mp4 keep 141 move False A_last_graded_vs_next.png 0.00 B0g_vs_next 2.11 seam A_last->B1 2.42 A->B2 2.78 A tail steps [0.94, 0.73, 0.79, 0.57, 0.66, 0.69, 0.72] B head steps [0.6, 0.54, 0.57, 0.64, 0.74, 1.02, 1.24, 1.49]
+44 clip_05.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+44 clip_06.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift 0.07
+44 clip_07.mp4 keep 134 move False A_last_graded_vs_next.png 0.00 B0g_vs_next 1.96 seam A_last->B1 2.38 A->B2 2.98 A tail steps [1.98, 1.71, 1.09, 0.87, 0.68, 0.7, 0.73] B head steps [0.89, 0.89, 0.82, 0.93, 0.85, 0.96, 1.16, 1.07]
+45 clip_02.mp4 keep 192 move False A_last_graded_vs_next.png 0.00 B0g_vs_next 1.94 seam A_last->B1 2.21 A->B2 2.66 A tail steps [0.86, 0.81, 0.81, 0.9, 0.92, 0.95, 0.96] B head steps [0.69, 0.75, 0.77, 0.86, 0.71, 0.67, 0.83, 0.82]
+45 clip_05.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+45 clip_06.mp4 keep 192 move False A_last_graded_vs_next.png 0.01 B0g_vs_next 2.02 seam A_last->B1 2.59 A->B2 2.91 A tail steps [0.83, 0.77, 0.53, 0.52, 0.65, 0.71, 0.75] B head steps [0.51, 0.37, 0.38, 0.61, 0.36, 0.33, 0.45, 0.51]
+32 clip_02.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+32 clip_03.mp4 skip (join>0: restart/regen/omni) restart_drift None return_drift None
+32 clip_04.mp4 keep 191 move True A_last_graded_vs_next.png 0.00 B0g_vs_next 2.04 seam A_last->B1 2.16 A->B2 2.39 A tail steps [0.92, 0.54, 0.55, 0.45, 0.54, 0.42, 0.59] B head steps [0.43, 0.5, 0.56, 0.71, 0.85, 1.05, 1.62, 1.3]

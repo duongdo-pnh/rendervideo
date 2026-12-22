@@ -1,0 +1,39 @@
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+/home/render-3090-tk/code/rendervideo/venv/lib/python3.10/site-packages/google/protobuf/symbol_database.py:55: UserWarning: SymbolDatabase.GetPrototype() is deprecated. Please use message_factory.GetMessageClass() instead. SymbolDatabase.GetPrototype() will be removed soon.
+=== D: full handoff + sharpness restore (direct seams) and loop pairs graded + handoff ===
+42/clip_02 full8+sharp {'maxstep': 1.22, 'at': 0, 'excess': 0.0, 'pop': 0.06, 'sharp_dip': 1.0, 'steps': [0.91, 0.9, 0.93, 1.22, 0.76, 0.86, 0.85, 1.01, 0.84, 0.94, 1.06, 1.16, 0.62]}
+42/clip_02 full12+sharp {'maxstep': 1.22, 'at': 0, 'excess': 0.0, 'pop': 0.054, 'sharp_dip': 1.0, 'steps': [0.91, 0.9, 0.93, 1.22, 0.65, 0.7, 0.74, 0.84, 0.7, 0.85, 0.92, 0.95, 0.79]}
+44/clip_03 full8+sharp {'maxstep': 1.85, 'at': 8, 'excess': 2.08, 'pop': 0.038, 'sharp_dip': 1.019, 'steps': [0.66, 0.69, 0.72, 1.25, 0.74, 0.8, 0.79, 0.96, 0.96, 1.31, 1.45, 1.85, 1.56]}
+44/clip_03 full12+sharp {'maxstep': 1.94, 'at': 12, 'excess': 2.49, 'pop': 0.055, 'sharp_dip': 1.019, 'steps': [0.66, 0.69, 0.72, 1.25, 0.62, 0.64, 0.68, 0.81, 0.81, 1.19, 1.29, 1.66, 1.71]}
+44/clip_07 full8+sharp {'maxstep': 1.7, 'at': 8, 'excess': 1.25, 'pop': 0.061, 'sharp_dip': 1.003, 'steps': [0.83, 0.86, 0.9, 1.64, 1.13, 1.28, 1.15, 1.33, 1.25, 1.47, 1.61, 1.7, 1.0]}
+44/clip_07 full12+sharp {'maxstep': 1.63, 'at': 0, 'excess': 0.84, 'pop': 0.056, 'sharp_dip': 1.003, 'steps': [0.83, 0.86, 0.9, 1.63, 0.99, 1.1, 1.04, 1.16, 1.09, 1.35, 1.39, 1.41, 1.18]}
+45/clip_02 full8+sharp {'maxstep': 1.23, 'at': 0, 'excess': 0.0, 'pop': 0.056, 'sharp_dip': 0.989, 'steps': [0.95, 0.99, 0.99, 1.23, 0.77, 0.94, 0.93, 1.06, 0.94, 0.99, 1.03, 1.2, 0.62]}
+45/clip_02 full12+sharp {'maxstep': 1.23, 'at': 0, 'excess': 0.0, 'pop': 0.048, 'sharp_dip': 0.989, 'steps': [0.95, 0.99, 0.99, 1.23, 0.68, 0.8, 0.84, 0.91, 0.81, 0.9, 0.91, 0.97, 0.8]}
+45/clip_06 full8+sharp {'maxstep': 2.2, 'at': 0, 'excess': 1.03, 'pop': 0.039, 'sharp_dip': 1.017, 'steps': [0.96, 1.05, 1.11, 2.2, 0.93, 0.97, 0.91, 1.37, 0.94, 1.01, 1.0, 1.36, 0.52]}
+45/clip_06 full12+sharp {'maxstep': 2.2, 'at': 0, 'excess': 1.07, 'pop': 0.043, 'sharp_dip': 1.017, 'steps': [0.96, 1.05, 1.11, 2.2, 0.74, 0.72, 0.77, 1.15, 0.78, 0.95, 0.9, 1.11, 0.81]}
+32/clip_04 full8+sharp {'maxstep': 2.28, 'at': 13, 'excess': 4.03, 'pop': 0.059, 'sharp_dip': 0.901, 'steps': [0.63, 0.49, 0.69, 1.14, 0.86, 0.97, 1.04, 1.29, 1.34, 1.57, 1.93, 1.82, 1.6]}
+32/clip_04 full12+sharp {'maxstep': 2.33, 'at': 12, 'excess': 4.73, 'pop': 0.104, 'sharp_dip': 0.901, 'steps': [0.63, 0.49, 0.69, 1.15, 0.78, 0.87, 0.99, 1.22, 1.32, 1.69, 1.79, 1.8, 1.79]}
+loop R42/clip_03 -> S41/clip_01 graded lowfreq 1.53 highfreq 3.95
+   straight     {'maxstep': 4.34, 'at': 0, 'excess': 3.12, 'pop': 0.117, 'sharp_dip': 0.82, 'steps': [0.25, 0.27, 0.26, 4.34, 0.14, 0.16, 1.13, 0.42, 0.49, 0.48, 1.25, 0.75, 0.96]}
+   full8+sharp  {'maxstep': 1.65, 'at': 0, 'excess': 0.72, 'pop': 0.067, 'sharp_dip': 0.82, 'steps': [0.25, 0.27, 0.26, 1.65, 0.64, 0.84, 1.12, 1.09, 1.04, 1.12, 1.6, 1.29, 0.96]}
+   full12+sharp {'maxstep': 1.65, 'at': 0, 'excess': 1.11, 'pop': 0.069, 'sharp_dip': 0.82, 'steps': [0.25, 0.27, 0.26, 1.65, 0.37, 0.55, 0.89, 0.83, 0.83, 1.02, 1.39, 1.23, 1.36]}
+loop R42/clip_03 -> S45/clip_05 graded lowfreq 2.17 highfreq 6.72
+   straight     {'maxstep': 6.42, 'at': 0, 'excess': 5.12, 'pop': 0.703, 'sharp_dip': 0.994, 'steps': [0.23, 0.25, 0.24, 6.42, 0.4, 0.42, 0.41, 0.44, 0.49, 0.53, 0.78, 0.71, 0.65]}
+   full8+sharp  {'maxstep': 3.46, 'at': 0, 'excess': 2.2, 'pop': 0.119, 'sharp_dip': 0.994, 'steps': [0.23, 0.25, 0.24, 3.46, 1.06, 1.26, 1.29, 1.34, 1.28, 1.22, 1.25, 1.22, 0.65]}
+   full12+sharp {'maxstep': 3.44, 'at': 0, 'excess': 2.28, 'pop': 0.091, 'sharp_dip': 0.994, 'steps': [0.23, 0.25, 0.24, 3.44, 0.7, 0.89, 0.96, 1.08, 1.09, 1.19, 1.23, 1.2, 1.06]}
+loop R43/clip_02 -> S41/clip_01 graded lowfreq 1.43 highfreq 3.69
+   straight     {'maxstep': 4.12, 'at': 0, 'excess': 2.91, 'pop': 0.137, 'sharp_dip': 0.887, 'steps': [0.32, 0.38, 0.33, 4.12, 0.14, 0.16, 1.14, 0.42, 0.49, 0.48, 1.26, 0.76, 0.97]}
+   full8+sharp  {'maxstep': 1.59, 'at': 0, 'excess': 0.67, 'pop': 0.048, 'sharp_dip': 0.887, 'steps': [0.32, 0.38, 0.33, 1.59, 0.6, 0.8, 1.08, 1.04, 1.0, 1.09, 1.58, 1.3, 0.97]}
+   full12+sharp {'maxstep': 1.65, 'at': 12, 'excess': 0.98, 'pop': 0.054, 'sharp_dip': 0.887, 'steps': [0.32, 0.38, 0.33, 1.59, 0.34, 0.51, 0.87, 0.8, 0.8, 0.99, 1.33, 1.24, 1.31]}
+loop R43/clip_02 -> S45/clip_05 graded lowfreq 2.14 highfreq 6.68
+   straight     {'maxstep': 6.36, 'at': 0, 'excess': 5.06, 'pop': 0.798, 'sharp_dip': 1.007, 'steps': [0.29, 0.34, 0.3, 6.36, 0.4, 0.42, 0.41, 0.44, 0.49, 0.53, 0.78, 0.71, 0.65]}
+   full8+sharp  {'maxstep': 3.35, 'at': 0, 'excess': 2.07, 'pop': 0.131, 'sharp_dip': 1.007, 'steps': [0.29, 0.34, 0.3, 3.35, 1.05, 1.24, 1.28, 1.32, 1.26, 1.22, 1.25, 1.22, 0.65]}
+   full12+sharp {'maxstep': 3.34, 'at': 0, 'excess': 2.17, 'pop': 0.098, 'sharp_dip': 1.007, 'steps': [0.29, 0.34, 0.3, 3.34, 0.69, 0.9, 0.96, 1.07, 1.07, 1.19, 1.22, 1.2, 1.06]}
+loop R44/clip_04 -> S41/clip_01 graded lowfreq 2.22 highfreq 4.87
+   straight     {'maxstep': 5.77, 'at': 0, 'excess': 4.77, 'pop': 0.117, 'sharp_dip': 0.851, 'steps': [0.87, 1.53, 1.15, 5.77, 0.14, 0.16, 1.13, 0.42, 0.49, 0.48, 1.25, 0.75, 0.96]}
+   full8+sharp  {'maxstep': 3.55, 'at': 0, 'excess': 2.83, 'pop': 0.046, 'sharp_dip': 0.851, 'steps': [0.87, 1.53, 1.15, 3.55, 0.66, 0.89, 1.18, 1.13, 1.06, 1.16, 1.58, 1.29, 0.96]}
+   full12+sharp {'maxstep': 3.55, 'at': 0, 'excess': 3.19, 'pop': 0.053, 'sharp_dip': 0.851, 'steps': [0.87, 1.53, 1.15, 3.55, 0.38, 0.55, 0.93, 0.87, 0.85, 1.05, 1.37, 1.26, 1.34]}
+loop R44/clip_04 -> S45/clip_05 graded lowfreq 2.97 highfreq 7.69
+   straight     {'maxstep': 7.51, 'at': 0, 'excess': 6.26, 'pop': 0.743, 'sharp_dip': 1.002, 'steps': [0.77, 1.35, 1.01, 7.51, 0.39, 0.41, 0.39, 0.42, 0.47, 0.51, 0.75, 0.69, 0.62]}
+   full8+sharp  {'maxstep': 4.85, 'at': 0, 'excess': 3.61, 'pop': 0.121, 'sharp_dip': 1.002, 'steps': [0.77, 1.35, 1.01, 4.85, 1.04, 1.25, 1.29, 1.32, 1.25, 1.2, 1.2, 1.18, 0.62]}
+   full12+sharp {'maxstep': 4.84, 'at': 0, 'excess': 3.66, 'pop': 0.097, 'sharp_dip': 1.002, 'steps': [0.77, 1.35, 1.01, 4.84, 0.68, 0.91, 0.93, 1.05, 1.06, 1.16, 1.19, 1.15, 1.02]}

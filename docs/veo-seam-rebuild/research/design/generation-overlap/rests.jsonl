@@ -1,0 +1,31 @@
+{"clip": "39/clips/clip_01.mp4", "n": 192, "rest_eps": [[1, 9, 0.16]], "turning_pts": [63, 176, 185], "tail_v_last12": 0.63}
+{"clip": "39/clips/clip_02.mp4", "n": 192, "rest_eps": [[1, 1, 0.31]], "turning_pts": [6, 81, 90, 108], "tail_v_last12": 0.77}
+{"clip": "39/clips/clip_03.mp4", "n": 192, "rest_eps": [[1, 1, 0.28]], "turning_pts": [74, 173, 178], "tail_v_last12": 1.23}
+{"clip": "39/clips/clip_04.mp4", "n": 192, "rest_eps": [[1, 1, 0.3], [154, 2, 0.37]], "turning_pts": [9, 19, 154, 162, 175], "tail_v_last12": 0.79}
+{"clip": "41/clips/clip_01.mp4", "n": 192, "rest_eps": [[1, 4, 0.17], [141, 5, 0.35], [191, 2, 0.23]], "turning_pts": [45, 111, 141, 162], "tail_v_last12": 0.63}
+{"clip": "41/clips/clip_02.mp4", "n": 192, "rest_eps": [], "turning_pts": [41, 163], "tail_v_last12": 0.8}
+{"clip": "41/clips/clip_03.mp4", "n": 192, "rest_eps": [[1, 3, 0.21]], "turning_pts": [47, 77, 161, 185], "tail_v_last12": 0.65}
+{"clip": "41/clips/clip_04.mp4", "n": 192, "rest_eps": [[1, 1, 0.36]], "turning_pts": [63, 101], "tail_v_last12": 1.11}
+{"clip": "42/clips/clip_01.mp4", "n": 192, "rest_eps": [[1, 8, 0.17]], "turning_pts": [16, 87], "tail_v_last12": 0.81}
+{"clip": "42/clips/clip_02.mp4", "n": 192, "rest_eps": [[1, 1, 0.32]], "turning_pts": [11, 151, 172], "tail_v_last12": 0.99}
+{"clip": "42/clips/clip_03.mp4", "n": 192, "rest_eps": [[191, 2, 0.21]], "turning_pts": [161, 178], "tail_v_last12": 0.5}
+{"clip": "42/clips/clip_04.mp4", "n": 192, "rest_eps": [[1, 2, 0.26]], "turning_pts": [], "tail_v_last12": 0.76}
+{"clip": "42/clips/clip_05.mp4", "n": 192, "rest_eps": [], "turning_pts": [48, 106, 131, 171], "tail_v_last12": 1.0}
+{"clip": "43/clips/clip_01.mp4", "n": 192, "rest_eps": [[1, 2, 0.2], [105, 1, 0.4]], "turning_pts": [26, 105, 126, 141], "tail_v_last12": 1.04}
+{"clip": "43/clips/clip_02.mp4", "n": 192, "rest_eps": [[177, 1, 0.38], [191, 2, 0.26]], "turning_pts": [120, 152, 177], "tail_v_last12": 0.47}
+{"clip": "43/clips/clip_03.mp4", "n": 192, "rest_eps": [[1, 1, 0.32]], "turning_pts": [25, 105, 114, 158], "tail_v_last12": 0.68}
+{"clip": "43/clips/clip_04.mp4", "n": 192, "rest_eps": [[1, 2, 0.22]], "turning_pts": [9, 90], "tail_v_last12": 0.73}
+{"clip": "43/clips/clip_05.mp4", "n": 192, "rest_eps": [[191, 3, 0.2]], "turning_pts": [8, 23, 45, 51, 177], "tail_v_last12": 0.49}
+{"clip": "44/clips/clip_01.mp4", "n": 192, "rest_eps": [[1, 2, 0.23]], "turning_pts": [101, 151, 159], "tail_v_last12": 1.14}
+{"clip": "44/clips/clip_02.mp4", "n": 192, "rest_eps": [[1, 1, 0.39]], "turning_pts": [91], "tail_v_last12": 0.94}
+{"clip": "44/clips/clip_03.mp4", "n": 192, "rest_eps": [[1, 1, 0.36], [141, 9, 0.32], [161, 1, 0.4], [191, 5, 0.17]], "turning_pts": [124, 141, 161, 169], "tail_v_last12": 0.82}
+{"clip": "44/clips/clip_04.mp4", "n": 192, "rest_eps": [[1, 1, 0.36], [147, 4, 0.36], [168, 3, 0.35], [191, 2, 0.26]], "turning_pts": [84, 128, 147, 168], "tail_v_last12": 0.51}
+{"clip": "44/clips/clip_05.mp4", "n": 192, "rest_eps": [[97, 2, 0.38], [191, 29, 0.13]], "turning_pts": [97, 103, 121, 130, 156, 163, 172, 176], "tail_v_last12": 0.27}
+{"clip": "44/clips/clip_06.mp4", "n": 192, "rest_eps": [[1, 2, 0.28]], "turning_pts": [68, 139, 149, 180], "tail_v_last12": 0.85}
+{"clip": "44/clips/clip_07.mp4", "n": 192, "rest_eps": [[156, 2, 0.37]], "turning_pts": [21, 134, 156, 186], "tail_v_last12": 0.63}
+{"clip": "45/clips/clip_01.mp4", "n": 192, "rest_eps": [[1, 10, 0.23]], "turning_pts": [145, 169], "tail_v_last12": 1.15}
+{"clip": "45/clips/clip_02.mp4", "n": 192, "rest_eps": [[1, 1, 0.29], [11, 3, 0.37]], "turning_pts": [11, 73, 84, 154, 170], "tail_v_last12": 1.05}
+{"clip": "45/clips/clip_03.mp4", "n": 192, "rest_eps": [[1, 1, 0.31]], "turning_pts": [25, 171], "tail_v_last12": 0.92}
+{"clip": "45/clips/clip_04.mp4", "n": 192, "rest_eps": [[1, 7, 0.19]], "turning_pts": [75, 87, 153, 170], "tail_v_last12": 0.8}
+{"clip": "45/clips/clip_05.mp4", "n": 192, "rest_eps": [[1, 5, 0.2]], "turning_pts": [10, 81, 97, 157, 174], "tail_v_last12": 0.76}
+{"clip": "45/clips/clip_06.mp4", "n": 192, "rest_eps": [[1, 2, 0.28], [5, 3, 0.36], [12, 10, 0.31]], "turning_pts": [12, 90, 182], "tail_v_last12": 0.58}

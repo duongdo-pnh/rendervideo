@@ -1,0 +1,36 @@
+=== C: loop/restart pairs, same input image (jobs 41-45) ===
+R 42/clip_03 normal step 0.96 tail24 speed x med 0.74 last12 0.61 lap_end 2241
+   ->S 41/clip_01 omni end->S1 4.50x  best 4.42x at R-1 S4  lowfreq 3.08 highfreq 4.05  sharp S1/Rend 1.07
+   ->S 42/clip_04 lite end->S1 5.93x  best 5.92x at R-1 S1  lowfreq 2.26 highfreq 6.72  sharp S1/Rend 1.60
+   ->S 43/clip_03 lite end->S1 5.34x  best 5.22x at R-0 S0  lowfreq 2.37 highfreq 6.92  sharp S1/Rend 1.60
+   ->S 44/clip_06 lite end->S1 5.62x  best 5.61x at R-0 S0  lowfreq 2.30 highfreq 6.63  sharp S1/Rend 1.56
+   ->S 45/clip_03 lite end->S1 5.68x  best 5.65x at R-0 S0  lowfreq 2.26 highfreq 6.65  sharp S1/Rend 1.55
+   ->S 45/clip_05 lite end->S1 5.51x  best 5.46x at R-0 S0  lowfreq 2.33 highfreq 6.70  sharp S1/Rend 1.56
+R 43/clip_02 normal step 0.63 tail24 speed x med 0.74 last12 0.60 lap_end 2105
+   ->S 41/clip_01 omni end->S1 4.79x  best 4.66x at R-1 S4  lowfreq 2.50 highfreq 3.79  sharp S1/Rend 1.14
+   ->S 42/clip_04 lite end->S1 7.44x  best 7.44x at R-0 S1  lowfreq 2.37 highfreq 6.64  sharp S1/Rend 1.71
+   ->S 43/clip_03 lite end->S1 6.55x  best 6.45x at R-0 S0  lowfreq 2.51 highfreq 6.85  sharp S1/Rend 1.70
+   ->S 44/clip_06 lite end->S1 7.01x  best 7.00x at R-0 S0  lowfreq 2.45 highfreq 6.57  sharp S1/Rend 1.66
+   ->S 45/clip_03 lite end->S1 7.15x  best 7.12x at R-0 S0  lowfreq 2.41 highfreq 6.61  sharp S1/Rend 1.66
+   ->S 45/clip_05 lite end->S1 6.82x  best 6.75x at R-0 S0  lowfreq 2.47 highfreq 6.65  sharp S1/Rend 1.66
+R 43/clip_05 normal step 0.88 tail24 speed x med 0.30 last12 0.24 lap_end 2104
+   ->S 41/clip_01 omni end->S1 4.39x  best 4.35x at R-0 S4  lowfreq 2.77 highfreq 3.86  sharp S1/Rend 1.14
+   ->S 42/clip_04 lite end->S1 6.26x  best 6.26x at R-0 S1  lowfreq 2.34 highfreq 6.69  sharp S1/Rend 1.71
+   ->S 43/clip_03 lite end->S1 5.58x  best 5.49x at R-0 S0  lowfreq 2.43 highfreq 6.87  sharp S1/Rend 1.70
+   ->S 44/clip_06 lite end->S1 5.85x  best 5.85x at R-0 S0  lowfreq 2.35 highfreq 6.55  sharp S1/Rend 1.66
+   ->S 45/clip_03 lite end->S1 5.98x  best 5.95x at R-1 S0  lowfreq 2.34 highfreq 6.60  sharp S1/Rend 1.66
+   ->S 45/clip_05 lite end->S1 5.74x  best 5.71x at R-0 S0  lowfreq 2.39 highfreq 6.63  sharp S1/Rend 1.66
+R 44/clip_04 normal step 1.05 tail24 speed x med 0.55 last12 0.60 lap_end 2178
+   ->S 41/clip_01 omni end->S1 5.02x  best 4.79x at R-0 S8  lowfreq 3.35 highfreq 4.99  sharp S1/Rend 1.10
+   ->S 42/clip_04 lite end->S1 6.90x  best 6.81x at R-0 S5  lowfreq 3.12 highfreq 7.69  sharp S1/Rend 1.65
+   ->S 43/clip_03 lite end->S1 6.12x  best 6.12x at R-0 S1  lowfreq 3.18 highfreq 7.75  sharp S1/Rend 1.65
+   ->S 44/clip_06 lite end->S1 6.49x  best 6.40x at R-0 S4  lowfreq 3.15 highfreq 7.52  sharp S1/Rend 1.60
+   ->S 45/clip_03 lite end->S1 6.60x  best 6.55x at R-0 S2  lowfreq 3.12 highfreq 7.62  sharp S1/Rend 1.60
+   ->S 45/clip_05 lite end->S1 6.45x  best 6.39x at R-0 S0  lowfreq 3.24 highfreq 7.67  sharp S1/Rend 1.61
+R 44/clip_05 normal step 0.94 tail24 speed x med 0.66 last12 0.57 lap_end 2266
+   ->S 41/clip_01 omni end->S1 6.08x  best 5.82x at R-0 S6  lowfreq 4.01 highfreq 5.35  sharp S1/Rend 1.05
+   ->S 42/clip_04 lite end->S1 7.44x  best 7.22x at R-0 S6  lowfreq 3.08 highfreq 7.85  sharp S1/Rend 1.59
+   ->S 43/clip_03 lite end->S1 6.57x  best 6.57x at R-0 S1  lowfreq 3.15 highfreq 7.93  sharp S1/Rend 1.58
+   ->S 44/clip_06 lite end->S1 7.04x  best 7.04x at R-0 S1  lowfreq 3.12 highfreq 7.75  sharp S1/Rend 1.54
+   ->S 45/clip_03 lite end->S1 7.18x  best 7.14x at R-0 S2  lowfreq 3.11 highfreq 7.80  sharp S1/Rend 1.54
+   ->S 45/clip_05 lite end->S1 6.89x  best 6.85x at R-0 S5  lowfreq 3.16 highfreq 7.82  sharp S1/Rend 1.54

@@ -1,0 +1,81 @@
+{
+ "lens": "cost-risk",
+ "scores": [
+  {
+   "key": "perception-first",
+   "score": 7,
+   "rationale": "Best balance of payoff and cost-risk. The core costs 0 credits and can be checked for free on jobs 37-45. It deletes a lot (seams.py -374 lines, tune_seams/_SeamMotion/handoff gate/stall guard about -450 in render.py, about -150 in veo_worker) and adds about 700 lines, so the net is roughly neutral to slightly negative. Credit spend does not rise: 'one model per video' removes the Omni closing clips from continuation, and outputs=2 is left as an opt-in with its cost stated. Its headline fix (full-carry handoff plus Laplacian restore) is the best-measured item in any design. I checked /tmp/claude-1000/s/281335608347/scratchpad/design/perception-first/out_D.txt: 5 direct seams fall to 1.22-1.67 (45/06 shows 2.2 in the K=8/12 rows), per-frame pop 0.04-0.06, and the sharpness dip stays at about 1.0. Load-bearing weaknesses: (a) the retime result ('11/25 to 2/25 below slow_min p05') comes from retime.py, which does not apply the [0.5, 3.0] dtau clamps it proposes. The reported dtau_min is 0.16-0.2 and dtau_max up to 5.5, so the clamped real result will be worse. Slowing bursts up to 2x also creates many synthetic frames, which pushes against its own ≤15% synthetic gate. (b) Its loop handoff numbers show Omni→Omni seams staying at 1.59-3.55, so loop is not solved; it says so honestly. (c) Arc-length retime plus face-speed cap plus duration fit is the riskiest new code, and the design does not split it into a separate checkpoint. It does have a bench harness, determinism checks and a blind eye-check protocol. CPU cost is light (one DIS-FAST pass per clip at 180x320, cached).",
+   "best_ideas": [
+    "Full-carry texture handoff with interpolated-Laplacian sharpness restore on every seam; measured to remove the 12-21% blend softening; a detail-only handoff was measured to fail",
+    "One metric suite (seam_metrics.py) shared by plan, verify and bench, with thresholds tied to the natural distribution",
+    "Stored, frozen Plan with exact seam output positions, so verify needs no aligner",
+    "Explicit give-up/flag ladder instead of long morphs; bridges ≤3 geometry-only frames",
+    "One model per video, which lowers credits and removes the 4/4-flagged mixed seams",
+    "Warns against keeping loop as the UI default until it has been benchmarked (straight Omni→Omni measured at 4.1-5.8x the local step)",
+    "AGY limited to a cached yes/no veto keyed by strip hash"
+   ],
+   "fatal_flaws": [
+    "Retime benefit is simulated without its own dtau clamps, so the stall/burst gains are overstated",
+    "Bidirectional arc-length retime (slow-down up to 2x) brings back synthetic frames and chipmunk risk; it is the riskiest component and has no separate incremental gate",
+    "Dropping Omni returns from continuation leaves identity drift to Lite restarts, whose ~13x pose gaps will hit the give-up rule often (more flags or paid regenerations)"
+   ]
+  },
+  {
+   "key": "simplify-robust",
+   "score": 6.5,
+   "rationale": "Strongest on the deletion and incremental-checkpoint side of the lens. Net about -2,300 lines, 3-4 days, a frozen benchmark with gates G1-G7 that must pass before any change lands, and a day-by-day order (harness and baseline first). CPU cost is trivial (90x160 z-luma thumbnails, cached). The stability measurement is a real, transferable contribution: box5 pose-only argmin moves the cut 0.11 frames on average, against 1.9 with motion terms. The drop-only retime adds no synthetic frames, its measured slow_min goes from 0.30-0.58 to 0.54-0.71 (retime.json checked), and it pays for the measured 64-94-frame spare so the 1.06 stretch can go. Cost-risk problems: (a) it deletes the texture handoff and relies on b=2/4 `between` bridges. The claimed '0.65-0.9 per step' is R/(b+1), the same bookkeeping division its own principle 1 bans. Fact 2 and perception-first's data show that a plain blend softens frames and that the direct-seam texture pop needs a carry plus restore. (b) Loop seams at R 3.3-4.3 with a 4-frame `between` sit at the edge of fact 8's ≤2-3x interpolation limit. (c) It removes user-facing features (pool, original, agent_cuts, regen, lite_only restarts) in one go. That breaks re-assembly of old jobs and goes beyond the request. (d) It locks in Loop (Omni, about 290 credits per 90 s) as the production default and makes continuation outputs=2 standard. Loop is already the UI default, but it is untested, and this makes the higher spend structural without a measured loop job. (e) The stability study ran on Omni-return→start pairs, not real loop jobs.",
+   "best_ideas": [
+    "Pose-only cut selection with box-5 smoothing plus hysteresis against the stored plan; motion fixed by time, not by moving the cut",
+    "Drop-only, seam-local retime (no synthetic frames, d(k,k+2) ≤ 1.2 so a drop never creates a jump, never two adjacent drops) that uses up the duration excess and removes the 1.06 stretch",
+    "Frozen benchmark manifest plus gates (determinism, perturbation stability, quality ≤ baseline, exact duration, synthetic ≤ 2%); baseline updates only with a contact-video eye check",
+    "frame_map recorded in the plan, so verify happens at exact seam positions",
+    "Continue the next Lite clip from the Omni closing clip's last frame instead of restarting from the original (removes the restart seam type)",
+    "Single encode instead of intermediate plus even_pace re-encode",
+    "AGY veto capped at 2 per job so false positives cannot burn credits"
+   ],
+   "fatal_flaws": [
+    "Drops the measured texture handoff for 2-4-frame `between` bridges whose benefit is only computed as R/(b+1), the bookkeeping 'fix' fact 4 discredits; the direct-seam texture pop and the loop pose residual will probably stay visible",
+    "Big-bang removal of several user-facing modes and toggles (pool, original, agent_cuts, regen, lite_only) beyond what was asked; breaks old-job re-assembly",
+    "Makes all-Omni loop structurally the main mode (about 3.7x the credits of Lite continuation) before any loop job has been benchmarked"
+   ]
+  },
+  {
+   "key": "generation-overlap",
+   "score": 5.5,
+   "rationale": "Good science: it falsifies the overlap window, finds turning points, and its handover measurements (handover.jsonl checked: 44/01→02 goes from 2.21 to 0.79, max ≤1.57 within +12) are real. The 'assembly half first, validated free' order is a proper incremental checkpoint. Through the cost-risk lens, though, the full design changes the default production credit spend. chain_outputs defaults to 2 (+80%, about 78→140 credits per 90 s), with an Omni refresh every 3 clips (about 230), and turning-point anchors shorten keeps by about 18-20 frames, so about 11-13% more clips. The prices match the logs (Lite x1 = 5, Omni x1 = 24 per turn in logs/veo_worker.log), and the costs are disclosed, but defaults should be the user's choice. 700-900 changed lines across 5 files, with modest deletions (tune_seams, seams.plan, ask_anchor ranking) compared with the other designs. Its generation half rests on 17+12 samples and on an untested assumption that B's head distribution does not depend on the anchor frame. Thresholds such as inner < -0.3, f > 12 and burst > 2.5 are fitted to tiny samples. The candidate path is harder than claimed: at veo_worker.py:822 each extra output currently becomes the next kept chain clip, so candidate storage, QA and selection must be rebuilt. VPblend has not been measured; the tested blend dipped sharpness to 0.79. A cheap Omni Extend probe (about 100 credits) is optional and clearly marked.",
+   "best_ideas": [
+    "Assembly-half-first plan: handover plus seam-protected speed-up-only retime, no head trim at direct seams, validated free on jobs 37-45 before any generation change",
+    "Measured result that trimming B's head at a direct seam makes things worse (hard cut 3.2-4.4, handover 2.0-2.5)",
+    "Speed-up-only head retime (rate 1-2x, at most 8 frames) with protect windows added to pace_map/stall_map; lower risk than bidirectional retime",
+    "Turning-point detector as a cheap, deterministic anchor criterion, backed by direction statistics (seams at moving anchors carry 8/13 motion flags)",
+    "Usable-length rule: a late QA defect truncates a candidate instead of discarding it",
+    "Variance-preserving high-pass blend to avoid the handover sharpness dip",
+    "Identity refresh by continuing from the Omni return end frame (shared with simplify-robust)"
+   ],
+   "fatal_flaws": [
+    "Raises default Flow credit use by about 80-200% (K=2 default plus Omni refresh) as part of the core design, not as an opt-in",
+    "Generation-half gates and thresholds rest on 17+12 samples, plus an unproven assumption that a turning-point anchor gives the same B-head distribution; it needs paid A/B runs before it can be trusted",
+    "K-candidate plumbing in the worker and flow.py is more invasive than the line estimate suggests, because each output is currently treated as the next chain clip"
+   ]
+  },
+  {
+   "key": "transition-search",
+   "score": 3.5,
+   "rationale": "Highest cost and highest risk. It is the most new code (about 1,100-1,300 lines in 4 modules) and replaces about 1,500 lines in one rewrite (features, search, DP and renderer are all coupled), so a regression in any part blocks the whole. MediaPipe Holistic costs about 60 s per clip per process at load 28, and the plan to run 4 in parallel with a 4 GB cap each means up to 16 GB of the 31 GB machine shared with production, which is exactly the OOM risk recorded in memory. The DP couples assembly to generation (a shortfall means 'need more material'). G1 depends on a credit-costing bet (overlap anchors), supported by only 3 of 4 natural pairs, and generation-overlap's own measurement on 44/01 found B diverging from A within about 3 frames, which contradicts the '28 frames of agreement' claim. Crossfading two renders ghosts (face sharpness 0.60), and the design admits the search does not fix it. The Lite-restart infeasibility gate turns those seams into Omni returns at 24 credits each, which raises spend. Many tuned weights in J, measured on ungraded clips at 360x640. Valuable parts: the shared seam_metrics with natural calibration, re-scoring the rendered window, and finding that Lite restarts are mostly infeasible.",
+   "best_ideas": [
+    "Re-rank the top candidates on the rendered window with the same metric as the final verify",
+    "Natural-distribution calibration of each metric per video (20-32 random in-clip positions)",
+    "12-frame look-ahead into B (speed and reversal) in the seam cost, since defects sit at +2..+8",
+    "Pose distance in absolute render coordinates after the move ramps (per-frame normalisation hid a scale jump)",
+    "Evidence that Lite restarts from arbitrary chain clips are mostly infeasible (20/65 pairs at cost ≤ 2.5), so declare them infeasible rather than morph",
+    "Cache per-clip features keyed by size, mtime and version"
+   ],
+   "fatal_flaws": [
+    "Holistic feature extraction is CPU- and RAM-heavy (about 60 s per clip, 4 parallel processes at 4 GB) on a machine shared with production renders",
+    "Big-bang replacement of about 1,500 lines with tightly coupled features, DP and renderer, and no independently shippable checkpoint",
+    "Direct-seam gains depend on G1 overlap anchors (a credit bet, contradicted by generation-overlap's 44/01 measurement), and crossfade ghosting (0.60 face sharpness) is unsolved",
+    "Infeasibility gating converts Lite restarts into 24-credit Omni clips, a silent increase in Flow spend"
+   ]
+  }
+ ]
+}

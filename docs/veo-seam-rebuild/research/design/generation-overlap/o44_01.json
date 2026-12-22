@@ -1,0 +1,250 @@
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+/home/render-3090-tk/code/rendervideo/venv/lib/python3.10/site-packages/google/protobuf/symbol_database.py:55: UserWarning: SymbolDatabase.GetPrototype() is deprecated. Please use message_factory.GetMessageClass() instead. SymbolDatabase.GetPrototype() will be removed soon.
+  warnings.warn('SymbolDatabase.GetPrototype() is deprecated. Please '
+{
+ "job": "44",
+ "A": "clip_01",
+ "nA": 192,
+ "anchor": 140,
+ "anchor_match": 0.0,
+ "overlap_frames": 51,
+ "recon_vs_next": 0.0,
+ "normA": 0.875,
+ "normA_pose": 0.313,
+ "A_speed_before_anchor": 1.09,
+ "A_speed_after_anchor": 0.68,
+ "B": [
+  {
+   "B": "clip_02",
+   "normB": 1.313,
+   "B_head_speed": [
+    0.73,
+    0.5,
+    0.63,
+    0.59,
+    0.82,
+    0.63,
+    0.66,
+    1.03,
+    1.24,
+    0.82,
+    0.79,
+    0.95,
+    1.19,
+    0.81,
+    0.78,
+    1.16
+   ],
+   "seam_today_full": 2.64,
+   "seam_today_pose": 2.09,
+   "texture_floor_B0": 2.26,
+   "track": {
+    "0": [
+     0,
+     1.64,
+     2.26
+    ],
+    "2": [
+     0,
+     2.5,
+     3.03
+    ],
+    "4": [
+     0,
+     3.31,
+     3.96
+    ],
+    "6": [
+     6,
+     4.13,
+     5.49
+    ],
+    "8": [
+     7,
+     5.06,
+     6.55
+    ],
+    "10": [
+     11,
+     5.99,
+     7.87
+    ],
+    "12": [
+     11,
+     6.7,
+     8.93
+    ],
+    "16": [
+     20,
+     8.73,
+     11.4
+    ],
+    "20": [
+     25,
+     10.52,
+     13.82
+    ],
+    "24": [
+     28,
+     14.92,
+     17.16
+    ],
+    "32": [
+     32,
+     15.89,
+     19.01
+    ],
+    "40": [
+     31,
+     21.3,
+     22.81
+    ],
+    "48": [
+     11,
+     26.22,
+     26.64
+    ]
+   },
+   "same_t_pose": {
+    "0": 1.64,
+    "4": 3.65,
+    "8": 5.12,
+    "12": 6.76,
+    "16": 9.1,
+    "24": 17.46,
+    "32": 15.89,
+    "48": 29.28
+   },
+   "best": {
+    "i_after_anchor": 3,
+    "j": 3,
+    "win_pose_cost": 3.15,
+    "point_pose": 3.44,
+    "point_full": 4.17,
+    "hardcut_full": 4.49
+   },
+   "best_j8": {
+    "i_after_anchor": 8,
+    "j": 8,
+    "win_pose_cost": 5.06,
+    "point_full": 6.58
+   }
+  },
+  {
+   "B": "clip_03",
+   "normB": 1.009,
+   "B_head_speed": [
+    0.63,
+    0.6,
+    0.53,
+    0.56,
+    0.64,
+    0.73,
+    1.01,
+    1.23,
+    1.48,
+    1.56,
+    1.55,
+    1.6,
+    1.57,
+    1.58,
+    1.53,
+    1.39
+   ],
+   "seam_today_full": 2.77,
+   "seam_today_pose": 2.22,
+   "texture_floor_B0": 2.42,
+   "track": {
+    "0": [
+     0,
+     1.88,
+     2.42
+    ],
+    "2": [
+     0,
+     2.68,
+     3.18
+    ],
+    "4": [
+     0,
+     3.76,
+     3.93
+    ],
+    "6": [
+     0,
+     4.73,
+     4.61
+    ],
+    "8": [
+     0,
+     6.27,
+     5.61
+    ],
+    "10": [
+     8,
+     8.38,
+     6.87
+    ],
+    "12": [
+     9,
+     9.78,
+     7.58
+    ],
+    "16": [
+     26,
+     10.41,
+     8.54
+    ],
+    "20": [
+     43,
+     8.15,
+     7.09
+    ],
+    "24": [
+     42,
+     9.69,
+     8.01
+    ],
+    "32": [
+     50,
+     10.98,
+     8.6
+    ],
+    "40": [
+     11,
+     12.04,
+     9.25
+    ],
+    "48": [
+     10,
+     14.17,
+     9.84
+    ]
+   },
+   "same_t_pose": {
+    "0": 1.88,
+    "4": 4.27,
+    "8": 6.58,
+    "12": 10.19,
+    "16": 11.27,
+    "24": 12.69,
+    "32": 12.31,
+    "48": 16.8
+   },
+   "best": {
+    "i_after_anchor": 3,
+    "j": 3,
+    "win_pose_cost": 3.53,
+    "point_pose": 3.7,
+    "point_full": 4.09,
+    "hardcut_full": 4.44
+   },
+   "best_j8": {
+    "i_after_anchor": 7,
+    "j": 8,
+    "win_pose_cost": 6.77,
+    "point_full": 6.14
+   }
+  }
+ ]
+}

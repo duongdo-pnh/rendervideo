@@ -1,0 +1,81 @@
+{
+ "lens": "stability",
+ "scores": [
+  {
+   "key": "perception-first",
+   "score": 7.5,
+   "rationale": "Best overall on the stability lens. It has one code path (speeds -> joins.plan -> retime.plan -> render_plan -> verify) and closed-form choices with lexicographic tie-breaks. The plan is stored and versioned, and seams are scored on rendered frames, never divided by bridge+1. On direct seams it removes the cut decision at assembly altogether: m=0, head trim limited to n in {1,2,3}, and the still anchor kept. That leaves nothing to flip-flop between. Its main claims are backed by artefacts I could check. out_D.txt shows full8+sharp handoff max step 1.22-1.70 on 42/02, 44/03, 44/07 and 45/02; the design honestly reports 45/06 as 2.2 and 32/04 as 2.28. out_E.txt reproduces the retime simulation on all 25 seams: after the retime only 38/02 (0.30) and 38/04 (0.31) stay below slow_min 0.39, and every burst is at or below 3.33 against a natural p95 of 6.26. The validation plan has the right shape: byte-identical rerun, a keep +/-1 perturbation that may change only the affected seam, and plan-mapped seam positions so no aligner is needed. Weaknesses. The free-seam cost mixes in velocity and direction terms, which is the kind of term simplify-robust measured as making the argmin jump (1.4-1.9 frames mean, up to 24). The arc-length retime with iterated clamps plus a global interior duration fit adds coupling: a change at one seam moves Delta frames everywhere, though not the seams themselves. The retime is simulated on speed curves, not rendered. Its own data shows handoff alone leaves loop seams at 1.6-3.6, and the geometric bridge meant to fix that is unmeasured. The pass gate of 2/25 visibly bad is ambitious.",
+   "best_ideas": [
+    "Remove the cut choice on direct seams: never trim A, at most 1-3 head frames, so nothing can flip",
+    "Full-carry texture handoff plus Laplacian-target sharpness restore, measured on rendered frames (pop 0.15-0.19 -> 0.04-0.06, no sharpness dip)",
+    "Seam-zone arc-length retime that replaces the +/-12 stall guard and the unguarded pace_map with one planned map",
+    "Store a frozen Plan dataclass with a version; one metric suite shared by plan, verify and benchmark at plan-mapped positions",
+    "Determinism test that perturbs keep by +/-1 and asserts only the affected seam changes",
+    "Explicit give-up/flag rule instead of hiding large pose gaps behind long morphs",
+    "Contradicts the memory note with data: a straight loop seam is 4.1-5.8x the local step, so do not trust loop mode until it is benchmarked"
+   ],
+   "fatal_flaws": [
+    "The free-seam joint cost includes |v_A-v_B| and direction terms with no smoothing or perturbation test, a known source of argmin flip-flop",
+    "The geometric bridge for loop seams (its declared fix for the 1.6-3.6 residual) is unmeasured",
+    "The retime gains are simulated on cached speed curves, not rendered; nudge artefacts and the face-speed cap are untested"
+   ]
+  },
+  {
+   "key": "simplify-robust",
+   "score": 7,
+   "rationale": "It is the only design that measured stability directly. stab2.json confirms the table: for pose box5 the mean displacement is 0.11 frames, max 3, 0.4% move more than 2 frames. For pose+count it is a mean of 1.87-1.92, max 16-18, with 30-31% moving more than 2 frames. It also has the strongest offline governance: a frozen manifest, gates G1-G7 (byte-identical plan, at most 2-frame cut moves on at least 98% of seams under perturbation, exact duration, synthetic frames at most 2%), a seam contact video required for baseline updates, a single stitch.plan pure function, and about -2,300 lines. The drop-only retime cannot create a jump by construction, since it requires d(k,k+2) <= 1.2. Weaknesses I found. (1) Its bridge benefit is the same bookkeeping it condemns. retime.py builds bridge frames as a linear blend of thumbnails, which divides the measured step by (b+1) by construction. The claims '0.65-0.9 per step' for direct seams and '0.7-0.9' for loop seams with a 4-frame `between` are R/(b+1), not a rendered measurement. A 4-frame dissolve at a residual of 3.3-4.3 is close to the morph limit in fact 8. (2) Hysteresis against prev_plan makes cuts depend on history: the same clips can give different plans depending on what was stored before. That is mild order dependence, although the measured cost is at most 0.04 steps. (3) The 2-D stability result applies only to loop seams. In continuation the cut is fixed, and the design deletes the handoff, so the measured 1.9-2.65 texture floor stays and the drop-only retime leaves max_step unchanged (2.53-6.81 in retime.json). Its own quality forecast is the weakest (6-9/25), and it gives up on continuation.",
+   "best_ideas": [
+    "Measured perturbation-stability benchmark (4 perturbations x 65 pairs) as a gate: cut moves at most 2 frames on at least 98% of seams",
+    "Pose-only cut position with box-5 smoothing; motion handled by time, not by moving the cut",
+    "Drop-only seam-local retime with a d(k,k+2) guard: no synthetic frames and no new jump by construction",
+    "Frozen tests/veo_bench manifest plus baseline, with baseline updates allowed only alongside a seam contact video",
+    "Record frame_map in the plan so verification needs no aligner",
+    "z-scored luma thumbnails make cuts independent of grade and detail_levels"
+   ],
+   "fatal_flaws": [
+    "Bridge effectiveness is estimated with a linear-blend simulation, which is the bridge+1 bookkeeping it forbids; 4-frame `between` at residual 3.3-4.3 is unvalidated",
+    "Deletes the texture handoff, so direct-seam texture pops (1.9-2.65x) stay unaddressed",
+    "Hysteresis on the stored plan makes the result depend on history, not only on the inputs"
+   ]
+  },
+  {
+   "key": "generation-overlap",
+   "score": 6.5,
+   "rationale": "The assembly half is very stable by construction. There is exactly one pose-continuous cut per chain seam (A[..t] -> B[1..]) and no (m,n) search, so nothing can flip. It is also verified offline: handover.jsonl confirms 4/4 seams going from 1.91-2.80 to 0.69-0.96, with the maximum to +12 at or below 1.57. The negative finding that kills overlap windows is backed by artefacts (o44_01.json, direction.jsonl with 17 rows). The useful 'never trim B's head' result is measured too: hard_n3 gives 3.2-4.4. Weaknesses. The cut moment moves to generation and becomes a cascade of hard thresholds: v<=0.6, approach +0.2, freeze count <=3, f>12, burst>2.5, inner<-0.3, w_dir switching at v=0.45. These are tuned on 17 + 12 samples and none was tested under perturbation. rests.jsonl shows clips with several nearby turning points (for example 39/clip_04 at 154, 162 and 175), so the latest-turning-point argmin can jump by 10-20 frames on small speed-curve changes. This happens only once at generation, but it is unverifiable. The key causal claim (rest anchors avoid motion flags) rests on n=2 against 13. The B selector, K=2 pass rates, the Omni-end refresh and the head-distribution invariance all need credits. Removing pace_map and stall_map at chain seams is good, but the head retime adds another clipped rate map. Duration is not addressed. The handover sharpness dip (0.79-0.88) is real in its own data; the VPblend fix is unmeasured.",
+   "best_ideas": [
+    "Measured falsification: no overlap window exists with image-to-video (A vs B diverges 1.6 -> 9 steps by t=16)",
+    "Direction statistics: seam direction matches natural turning points (median cosine about 0, 50% negative), so turning points are where cuts read as natural",
+    "One pose-continuous cut per chain seam, so assembly has nothing to choose and nothing to flip",
+    "Measured: never trim B's head at a direct seam",
+    "Variance-preserving high-pass blend to avoid the handover sharpness dip",
+    "Usable-length rule: a defect at second s truncates a candidate instead of discarding it",
+    "Build and validate the assembly half first, at no credit cost"
+   ],
+   "fatal_flaws": [
+    "Generation-side cut choice depends on many hard thresholds tuned on 17+12 samples, with no perturbation or stability test; multiple nearby turning points make the argmin jumpy",
+    "Core evidence for turning-point anchors is n=2 rest anchors; head-gate pass rates and B-head invariance need credits",
+    "Removes the AGY rankers but adds a K-candidate selector whose correctness cannot be shown offline"
+   ]
+  },
+  {
+   "key": "transition-search",
+   "score": 4.5,
+   "rationale": "Worst on the stability lens despite good measurement work. One exact joint DP over all seams couples every cut: changing one clip, keep or vetoed candidate can move cuts at other seams through the budget and the e'/x segment constraints. The candidate cost J has about 10 hand weights and includes motion terms (dV, laB, laA, revB, sharpness ratio). simplify-robust measured that terms like these make the argmin jump (mean 1.4-1.9 frames, 20-31% move more than 2 frames). After the DP comes a render-in-the-loop re-rank over two passes, then an AGY veto that reruns the DP, so the final plan depends on several stacked stages. Features come from MediaPipe Holistic, which is version-dependent (acknowledged, and handled only by cache invalidation) and slow (about 60 s per clip). The prototypes use cv2.setNumThreads(4), not 1. The headline direct-seam gains need G1 overlap anchors, a credit bet with 3 of 4 natural pairs. m3b_out.txt confirms the loop/return numbers (jump 1.43-2.21, slow 0.45-0.78) but also face sharpness of 0.59-0.61 ghosting on 4 of the 8 pairs. Credit where due: a byte-identical plan gate, the independent measure.py, extensive ablations, and lexicographic tie-breaking. But the many tunables (weights, rho, L, K=48, M=4, alpha) make it hard to show the plan does not flip, and tuning weights on 25+133 seams risks overfitting.",
+   "best_ideas": [
+    "Look-ahead 12 frames into B (laB, revB): the defects sit at +2..+8 inside B",
+    "Feasibility gate: drop crossfades where pose distance exceeds about 3 units (avoids morphs)",
+    "Lite restarts are mostly infeasible (20/65 at cost 2.5 or below), so demand a return clip instead of morphing",
+    "Natural-distribution calibration with the same code at random in-clip positions",
+    "P_abs vs P_shape finding: per-frame normalisation hides scale/position jumps",
+    "Report a shortfall to generation instead of stretching silently"
+   ],
+   "fatal_flaws": [
+    "A global joint DP couples all seams; a small change at one seam can move others (order/coupling instability)",
+    "A weighted cost with motion terms plus render-rerank plus AGY-veto rerun gives many flip points; no perturbation-stability test",
+    "Direct-seam improvement depends on unvalidated G1 generation changes (credits)",
+    "Crossfading two different renders ghosts (face sharpness about 0.60), measured in its own runs",
+    "MediaPipe dependence threatens cross-version determinism"
+   ]
+  }
+ ]
+}

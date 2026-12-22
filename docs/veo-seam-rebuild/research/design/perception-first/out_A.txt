@@ -1,0 +1,99 @@
+I0000 00:00:1797926992.768032 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797926992.949209 2015257 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+INFO: Created TensorFlow Lite XNNPACK delegate for CPU.
+W0000 00:00:1797926993.313926 2015189 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797926993.451286 2015213 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797926993.550071 2015197 landmark_projection_calculator.cc:186] Using NORM_RECT without IMAGE_DIMENSIONS is only supported for the square ROI. Provide IMAGE_DIMENSIONS or use PROJECTION_MATRIX.
+I0000 00:00:1797926993.701359 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797926993.871433 2015344 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797926994.194988 2015276 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797926994.410646 2015298 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+=== A: texture handoff on direct Lite->Lite seams (graded like render) ===
+42/clip_02 normal 0.98 B0 vs A_last: lowfreq 0.86 highfreq 2.92 warp-resid/normal j=0,3,6,9,12 [2.09, 2.6, 2.95, 3.22, 3.38]
+   straight  {'maxstep': 2.3, 'at': 0, 'excess': 1.0, 'pop': 0.181, 'sharp_dip': 1.0, 'steps': [0.91, 0.9, 0.93, 2.3, 0.73, 0.69, 0.7, 0.87, 0.63, 0.65, 0.92, 0.85, 0.62]}
+   full6     {'maxstep': 1.08, 'at': 4, 'excess': 0.0, 'pop': 0.234, 'sharp_dip': 0.85, 'steps': [0.91, 0.9, 0.93, 0.86, 0.82, 0.91, 1.02, 1.08, 0.92, 0.7, 0.92, 0.85, 0.62]}
+   full10    {'maxstep': 1.01, 'at': 7, 'excess': 0.0, 'pop': 0.245, 'sharp_dip': 0.844, 'steps': [0.91, 0.9, 0.93, 0.85, 0.64, 0.73, 0.8, 0.8, 0.84, 0.75, 1.01, 0.96, 0.73]}
+   full16    {'maxstep': 0.93, 'at': -1, 'excess': 0.0, 'pop': 0.247, 'sharp_dip': 0.84, 'steps': [0.91, 0.9, 0.93, 0.85, 0.58, 0.59, 0.67, 0.69, 0.65, 0.6, 0.77, 0.84, 0.67]}
+   detail6   {'maxstep': 1.65, 'at': 0, 'excess': 0.35, 'pop': 0.231, 'sharp_dip': 0.852, 'steps': [0.91, 0.9, 0.93, 1.65, 0.8, 0.84, 0.9, 0.98, 0.74, 1.05, 0.92, 0.85, 0.62]}
+   detail10  {'maxstep': 1.64, 'at': 0, 'excess': 0.34, 'pop': 0.239, 'sharp_dip': 0.847, 'steps': [0.91, 0.9, 0.93, 1.64, 0.72, 0.72, 0.76, 0.86, 0.72, 0.75, 0.96, 0.89, 0.65]}
+   detail16  {'maxstep': 1.64, 'at': 0, 'excess': 0.34, 'pop': 0.243, 'sharp_dip': 0.843, 'steps': [0.91, 0.9, 0.93, 1.64, 0.69, 0.67, 0.69, 0.8, 0.63, 0.67, 0.86, 0.81, 0.68]}
+I0000 00:00:1797927007.839603 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927007.908556 2016148 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927008.134921 2016082 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927008.264486 2016104 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+I0000 00:00:1797927008.430417 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927008.500096 2016233 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927008.737112 2016165 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927008.938704 2016190 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+44/clip_03 normal 1.01 B0 vs A_last: lowfreq 0.89 highfreq 3.24 warp-resid/normal j=0,3,6,9,12 [2.17, 2.47, 2.96, 3.68, 4.18]
+   straight  {'maxstep': 2.4, 'at': 0, 'excess': 2.64, 'pop': 0.154, 'sharp_dip': 1.019, 'steps': [0.66, 0.69, 0.72, 2.4, 0.6, 0.53, 0.56, 0.64, 0.73, 1.01, 1.24, 1.48, 1.56]}
+   full6     {'maxstep': 1.6, 'at': 11, 'excess': 1.54, 'pop': 0.281, 'sharp_dip': 0.839, 'steps': [0.66, 0.69, 0.72, 0.88, 0.77, 0.85, 0.94, 0.98, 1.04, 1.07, 1.24, 1.48, 1.56]}
+   full10    {'maxstep': 1.66, 'at': 9, 'excess': 1.89, 'pop': 0.292, 'sharp_dip': 0.829, 'steps': [0.66, 0.69, 0.72, 0.87, 0.6, 0.66, 0.74, 0.74, 0.94, 1.09, 1.38, 1.64, 1.66]}
+   full16    {'maxstep': 1.68, 'at': 11, 'excess': 1.81, 'pop': 0.294, 'sharp_dip': 0.819, 'steps': [0.66, 0.69, 0.72, 0.87, 0.52, 0.52, 0.61, 0.66, 0.75, 0.91, 1.11, 1.54, 1.57]}
+   detail6   {'maxstep': 1.64, 'at': 0, 'excess': 2.01, 'pop': 0.279, 'sharp_dip': 0.84, 'steps': [0.66, 0.69, 0.72, 1.64, 0.74, 0.76, 0.82, 0.86, 0.86, 1.43, 1.24, 1.48, 1.56]}
+   detail10  {'maxstep': 1.93, 'at': 10, 'excess': 2.35, 'pop': 0.287, 'sharp_dip': 0.829, 'steps': [0.66, 0.69, 0.72, 1.63, 0.66, 0.63, 0.69, 0.76, 0.85, 1.13, 1.31, 1.54, 1.59]}
+   detail16  {'maxstep': 1.63, 'at': 0, 'excess': 2.04, 'pop': 0.29, 'sharp_dip': 0.821, 'steps': [0.66, 0.69, 0.72, 1.63, 0.62, 0.58, 0.62, 0.69, 0.77, 1.04, 1.23, 1.5, 1.61]}
+I0000 00:00:1797927019.679503 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927019.751518 2016586 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927019.944991 2016516 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927020.064183 2016539 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+I0000 00:00:1797927020.241709 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927020.311410 2016666 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927020.479489 2016595 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927020.600956 2016620 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+44/clip_07 normal 0.81 B0 vs A_last: lowfreq 0.83 highfreq 3.03 warp-resid/normal j=0,3,6,9,12 [2.58, 3.18, 3.65, 4.07, 4.23]
+   straight  {'maxstep': 2.92, 'at': 0, 'excess': 1.76, 'pop': 0.192, 'sharp_dip': 1.003, 'steps': [0.83, 0.86, 0.9, 2.92, 1.1, 1.09, 1.01, 1.14, 1.05, 1.18, 1.43, 1.31, 1.0]}
+   full6     {'maxstep': 1.43, 'at': 7, 'excess': 0.34, 'pop': 0.251, 'sharp_dip': 0.843, 'steps': [0.83, 0.86, 0.9, 1.17, 1.18, 1.32, 1.34, 1.4, 1.35, 1.23, 1.43, 1.31, 1.0]}
+   full10    {'maxstep': 1.5, 'at': 7, 'excess': 0.33, 'pop': 0.262, 'sharp_dip': 0.836, 'steps': [0.83, 0.86, 0.9, 1.16, 0.98, 1.11, 1.09, 1.08, 1.24, 1.23, 1.5, 1.43, 1.13]}
+   full16    {'maxstep': 1.27, 'at': 8, 'excess': 0.0, 'pop': 0.264, 'sharp_dip': 0.829, 'steps': [0.83, 0.86, 0.9, 1.17, 0.9, 0.96, 0.94, 0.97, 1.02, 1.04, 1.17, 1.27, 1.04]}
+   detail6   {'maxstep': 2.08, 'at': 0, 'excess': 1.27, 'pop': 0.247, 'sharp_dip': 0.845, 'steps': [0.83, 0.86, 0.9, 2.08, 1.18, 1.24, 1.2, 1.27, 1.16, 1.65, 1.43, 1.31, 1.0]}
+   detail10  {'maxstep': 2.07, 'at': 0, 'excess': 1.03, 'pop': 0.257, 'sharp_dip': 0.84, 'steps': [0.83, 0.86, 0.9, 2.07, 1.09, 1.11, 1.04, 1.15, 1.13, 1.25, 1.44, 1.33, 1.02]}
+   detail16  {'maxstep': 2.07, 'at': 0, 'excess': 0.78, 'pop': 0.26, 'sharp_dip': 0.832, 'steps': [0.83, 0.86, 0.9, 2.07, 1.05, 1.06, 0.98, 1.08, 1.03, 1.15, 1.31, 1.23, 1.03]}
+I0000 00:00:1797927031.724322 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927031.827311 2017025 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927032.059096 2016957 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927032.278593 2016980 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+I0000 00:00:1797927032.674895 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927032.838117 2017134 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927033.177732 2017067 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927033.428938 2017091 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+45/clip_02 normal 0.96 B0 vs A_last: lowfreq 0.97 highfreq 2.95 warp-resid/normal j=0,3,6,9,12 [2.11, 2.57, 2.92, 3.28, 3.45]
+   straight  {'maxstep': 2.3, 'at': 0, 'excess': 1.0, 'pop': 0.178, 'sharp_dip': 0.989, 'steps': [0.95, 0.99, 0.99, 2.3, 0.72, 0.78, 0.81, 0.9, 0.74, 0.7, 0.87, 0.85, 0.62]}
+   full6     {'maxstep': 1.1, 'at': 4, 'excess': 0.0, 'pop': 0.241, 'sharp_dip': 0.837, 'steps': [0.95, 0.99, 0.99, 0.85, 0.83, 0.98, 1.08, 1.1, 1.01, 0.75, 0.87, 0.85, 0.62]}
+   full10    {'maxstep': 0.99, 'at': -1, 'excess': 0.0, 'pop': 0.252, 'sharp_dip': 0.831, 'steps': [0.95, 0.99, 0.99, 0.85, 0.65, 0.81, 0.88, 0.84, 0.93, 0.8, 0.99, 0.97, 0.74]}
+   full16    {'maxstep': 0.99, 'at': -1, 'excess': 0.0, 'pop': 0.254, 'sharp_dip': 0.824, 'steps': [0.95, 0.99, 0.99, 0.85, 0.59, 0.68, 0.76, 0.75, 0.75, 0.66, 0.75, 0.86, 0.7]}
+   detail6   {'maxstep': 1.88, 'at': 0, 'excess': 0.58, 'pop': 0.238, 'sharp_dip': 0.839, 'steps': [0.95, 0.99, 0.99, 1.88, 0.8, 0.91, 0.97, 1.02, 0.84, 1.11, 0.87, 0.85, 0.62]}
+   detail10  {'maxstep': 1.87, 'at': 0, 'excess': 0.57, 'pop': 0.246, 'sharp_dip': 0.834, 'steps': [0.95, 0.99, 0.99, 1.87, 0.72, 0.8, 0.84, 0.91, 0.83, 0.8, 0.91, 0.88, 0.65]}
+   detail16  {'maxstep': 1.87, 'at': 0, 'excess': 0.57, 'pop': 0.25, 'sharp_dip': 0.827, 'steps': [0.95, 0.99, 0.99, 1.87, 0.69, 0.75, 0.79, 0.85, 0.74, 0.72, 0.82, 0.82, 0.69]}
+I0000 00:00:1797927048.145515 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927048.243005 2017714 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927048.418984 2017646 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927048.550008 2017670 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+I0000 00:00:1797927048.885542 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927048.997873 2017797 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927049.214148 2017729 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927049.324401 2017752 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+45/clip_06 normal 0.68 B0 vs A_last: lowfreq 0.87 highfreq 3.08 warp-resid/normal j=0,3,6,9,12 [3.25, 3.62, 3.92, 3.94, 4.02]
+   straight  {'maxstep': 3.84, 'at': 0, 'excess': 2.54, 'pop': 0.147, 'sharp_dip': 1.017, 'steps': [0.96, 1.05, 1.11, 3.84, 0.75, 0.55, 0.56, 0.9, 0.54, 0.48, 0.67, 0.75, 0.52]}
+   full6     {'maxstep': 1.67, 'at': 0, 'excess': 0.48, 'pop': 0.26, 'sharp_dip': 0.849, 'steps': [0.96, 1.05, 1.11, 1.67, 1.02, 1.04, 1.16, 1.41, 1.03, 0.58, 0.67, 0.75, 0.52]}
+   full10    {'maxstep': 1.66, 'at': 0, 'excess': 0.36, 'pop': 0.269, 'sharp_dip': 0.844, 'steps': [0.96, 1.05, 1.11, 1.66, 0.75, 0.77, 0.85, 1.02, 0.97, 0.76, 1.01, 1.05, 0.71]}
+   full16    {'maxstep': 1.66, 'at': 0, 'excess': 0.36, 'pop': 0.271, 'sharp_dip': 0.843, 'steps': [0.96, 1.05, 1.11, 1.66, 0.63, 0.55, 0.66, 0.91, 0.72, 0.59, 0.76, 1.01, 0.69]}
+   detail6   {'maxstep': 3.05, 'at': 0, 'excess': 1.75, 'pop': 0.258, 'sharp_dip': 0.851, 'steps': [0.96, 1.05, 1.11, 3.05, 0.95, 0.9, 0.96, 1.21, 0.74, 1.15, 0.67, 0.75, 0.52]}
+   detail10  {'maxstep': 3.04, 'at': 0, 'excess': 1.74, 'pop': 0.265, 'sharp_dip': 0.846, 'steps': [0.96, 1.05, 1.11, 3.04, 0.82, 0.71, 0.76, 1.07, 0.78, 0.74, 0.85, 0.88, 0.58]}
+   detail16  {'maxstep': 3.04, 'at': 0, 'excess': 1.74, 'pop': 0.268, 'sharp_dip': 0.845, 'steps': [0.96, 1.05, 1.11, 3.04, 0.77, 0.62, 0.65, 0.96, 0.65, 0.63, 0.79, 0.87, 0.68]}
+I0000 00:00:1797927064.154947 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927064.234823 2018238 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927064.432492 2018167 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927064.556120 2018191 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+I0000 00:00:1797927064.749495 2014946 gl_context_egl.cc:85] Successfully initialized EGL. Major : 1 Minor: 5
+I0000 00:00:1797927064.833613 2018317 gl_context.cc:357] GL version: 3.2 (OpenGL ES 3.2 NVIDIA 595.99.02), renderer: NVIDIA GeForce RTX 3090/PCIe/SSE2
+W0000 00:00:1797927065.023626 2018249 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1797927065.143480 2018269 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+32/clip_04 normal 0.86 B0 vs A_last: lowfreq 1.85 highfreq 1.31 warp-resid/normal j=0,3,6,9,12 [2.43, 2.52, 2.78, 3.19, 3.91]
+   straight  {'maxstep': 2.6, 'at': 0, 'excess': 4.68, 'pop': 0.111, 'sharp_dip': 0.893, 'steps': [0.63, 0.49, 0.69, 2.6, 0.5, 0.58, 0.66, 0.84, 0.99, 1.23, 1.88, 1.52, 1.6]}
+   full6     {'maxstep': 2.28, 'at': 13, 'excess': 3.39, 'pop': 0.685, 'sharp_dip': 0.594, 'steps': [0.63, 0.49, 0.69, 0.76, 0.79, 0.92, 1.06, 1.18, 1.27, 1.31, 1.88, 1.52, 1.6]}
+   full10    {'maxstep': 2.28, 'at': 13, 'excess': 3.6, 'pop': 0.693, 'sharp_dip': 0.568, 'steps': [0.63, 0.49, 0.69, 0.75, 0.68, 0.77, 0.92, 1.03, 1.28, 1.42, 1.69, 1.67, 1.75]}
+   full16    {'maxstep': 2.35, 'at': 13, 'excess': 3.64, 'pop': 0.696, 'sharp_dip': 0.528, 'steps': [0.63, 0.49, 0.69, 0.75, 0.63, 0.71, 0.84, 0.99, 1.17, 1.4, 1.57, 1.69, 1.67]}
+   detail6   {'maxstep': 2.61, 'at': 0, 'excess': 4.89, 'pop': 0.689, 'sharp_dip': 0.592, 'steps': [0.63, 0.49, 0.69, 2.61, 0.63, 0.7, 0.79, 0.92, 1.03, 1.51, 1.88, 1.52, 1.6]}
+   detail10  {'maxstep': 2.6, 'at': 0, 'excess': 5.0, 'pop': 0.697, 'sharp_dip': 0.567, 'steps': [0.63, 0.49, 0.69, 2.6, 0.61, 0.67, 0.77, 0.93, 1.08, 1.3, 1.81, 1.57, 1.65]}
+   detail16  {'maxstep': 2.6, 'at': 0, 'excess': 5.06, 'pop': 0.699, 'sharp_dip': 0.526, 'steps': [0.63, 0.49, 0.69, 2.6, 0.61, 0.67, 0.76, 0.93, 1.09, 1.33, 1.79, 1.6, 1.67]}
